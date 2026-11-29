@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Input;
 using SampAccountManager.Core;
 using SampAccountManager.Models;
@@ -51,19 +53,32 @@ public sealed class VpnProfilesViewModel : ObservableObject
     private readonly AppServices _s;
     private VpnProfileRow? _selected;
     private PiaRegion? _selectedPiaRegion;
+    private string _piaSearch = "";
 
     public ObservableCollection<VpnProfileRow> Rows { get; } = new();
     public ObservableCollection<PiaRegion> PiaRegions { get; } = new();
+    public ICollectionView PiaRegionsView { get; }
+
+    public string PiaSearch
+    {
+        get => _piaSearch;
+        set { if (Set(ref _piaSearch, value)) PiaRegionsView.Refresh(); }
+    }
 
     public VpnProfilesViewModel(AppServices s)
     {
         _s = s;
+        PiaRegionsView = CollectionViewSource.GetDefaultView(PiaRegions);
+        PiaRegionsView.Filter = o => o is PiaRegion r &&
+            (_piaSearch.Length == 0 || r.Display.Contains(_piaSearch, StringComparison.OrdinalIgnoreCase));
         AddCommand = new RelayCommand(Add);
         EditCommand = new RelayCommand(Edit, () => Selected != null);
         DeleteCommand = new RelayCommand(Delete, () => Selected != null);
         RefreshCommand = new RelayCommand(RefreshStatus);
         LoadPiaCommand = new RelayCommand(() => _ = RefreshPiaRegionsAsync());
         CreatePiaCommand = new RelayCommand(CreatePia, () => SelectedPiaRegion != null);
+        RemovePiaRegionCommand = new RelayCommand(p => RemovePiaRegion(p as PiaRegion));
+        RestorePiaRegionsCommand = new RelayCommand(RestorePiaRegions);
         Reload();
         if (_s.Pia.HasCredentials) _ = RefreshPiaRegionsAsync();
     }
@@ -74,6 +89,8 @@ public sealed class VpnProfilesViewModel : ObservableObject
     public ICommand RefreshCommand { get; }
     public ICommand LoadPiaCommand { get; }
     public ICommand CreatePiaCommand { get; }
+    public ICommand RemovePiaRegionCommand { get; }
+    public ICommand RestorePiaRegionsCommand { get; }
 
     public PiaRegion? SelectedPiaRegion
     {
@@ -120,6 +137,7 @@ public sealed class VpnProfilesViewModel : ObservableObject
             var regions = await _s.Pia.GetRegionsAsync(force: true);
             PiaRegions.Clear();
             foreach (var r in regions) PiaRegions.Add(r);
+            PiaRegionsView.Refresh();
             SelectedPiaRegion = PiaRegions.FirstOrDefault();
             OnPropertyChanged(nameof(PiaInfo));
             _s.AddActivity($"Regiuni PIA Incarcate: {regions.Count}");
@@ -134,6 +152,25 @@ public sealed class VpnProfilesViewModel : ObservableObject
         Reload();
         Selected = Rows.FirstOrDefault(r => r.Profile.Id == p.Id);
         _s.AddActivity($"Profil PIA adaugat: {p.Name}");
+    }
+
+    private void RemovePiaRegion(PiaRegion? region)
+    {
+        if (region == null) return;
+        if (MessageBox.Show($"Elimini regiunea PIA '{region.Name}' din lista?\nNu va mai aparea la incarcarea regiunilor (pana cand apezi Readuga regiuni).",
+                "Regiuni PIA", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _s.Pia.HideRegion(region.Id);
+        PiaRegions.Remove(region);
+        PiaRegionsView.Refresh();
+        if (ReferenceEquals(SelectedPiaRegion, region)) SelectedPiaRegion = PiaRegions.FirstOrDefault();
+        OnPropertyChanged(nameof(PiaInfo));
+        _s.AddActivity($"Regiune PIA eliminata: {region.Name}");
+    }
+
+    private void RestorePiaRegions()
+    {
+        _s.Pia.RestoreAllRegions();
+        _ = RefreshPiaRegionsAsync();
     }
 
     private void Add()

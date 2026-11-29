@@ -126,7 +126,14 @@ public sealed class SessionRow : ObservableObject
     public string StateLabel => StateText.Of(State);
     public string PlayerIdText => Controller.Machine.PlayerId is { } id
         ? $"ID: {id}" : "ID: -";
+    public string PlayerIdValue => Controller.Machine.PlayerId is { } id ? id.ToString() : "-";
     public string GoldText => Controller.Gold is { } g ? $"Gold: {g:N0}" : "Gold: -";
+    public string LevelText => Controller.Level is { } l ? $"Nivel {l}" : "Nivel -";
+    public string RespectText => Controller.RespectCurrent is { } c && Controller.RespectMax is { } m
+        ? $"Respect {c}/{m}" : "Respect -/-";
+    public double RespectProgress => Controller.RespectMax is { } m && m > 0 && Controller.RespectCurrent is { } c
+        ? Math.Clamp((double)c / m, 0, 1) : 0;
+    public string StatsLine => $"{LevelText}   ·   {RespectText}   ·   {GoldText}";
     public string ServerAckText => Controller.LastServerAckUtc is { } a
         ? "Confirmat de server la " + a.ToLocalTime().ToString("HH:mm") : "Fara confirmare /stats";
     public string LastSignalText => Controller.LastServerSignalUtc is { } s
@@ -174,7 +181,8 @@ public sealed class SessionRow : ObservableObject
     {
         foreach (var n in new[] { nameof(ServerText), nameof(VpnText), nameof(State), nameof(StateLabel), nameof(CanConnect), nameof(CanDisconnect),
                      nameof(ConnectedFor), nameof(PositionText), nameof(ServerNameText), nameof(Note),
-                     nameof(PlayerIdText), nameof(GoldText), nameof(ServerAckText), nameof(LastSignalText), nameof(CanSendChat) })
+                     nameof(PlayerIdText), nameof(PlayerIdValue), nameof(GoldText), nameof(LevelText), nameof(RespectText),
+                     nameof(RespectProgress), nameof(StatsLine), nameof(ServerAckText), nameof(LastSignalText), nameof(CanSendChat) })
             OnPropertyChanged(n);
         ((RelayCommand)ConnectCommand).Raise();
         ((RelayCommand)DisconnectCommand).Raise();

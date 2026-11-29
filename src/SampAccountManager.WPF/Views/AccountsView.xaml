@@ -36,7 +36,11 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse Width="9" Height="9" Margin="0,0,8,0" Fill="{Binding State, Converter={StaticResource StateBrush}}" />
-                            <TextBlock Text="{Binding StateLabel}" Foreground="{Binding State, Converter={StaticResource StateBrush}}" />
+                            <TextBlock Text="{Binding StateLabel}" Foreground="{Binding State, Converter={StaticResource StateBrush}}" Margin="0,0,10,0" />
+                            <Button Content="✕" ToolTip="Sterge acest cont" Padding="6,2" Margin="0"
+                                    Style="{StaticResource IconButton}"
+                                    Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                    CommandParameter="{Binding}" />
                         </StackPanel>
                     </Grid>
                 </DataTemplate>

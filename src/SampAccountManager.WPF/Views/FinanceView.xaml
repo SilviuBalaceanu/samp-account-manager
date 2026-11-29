@@ -10,6 +10,9 @@
                                MaxWidth="720" Margin="0,6,0,0" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Button Content="+ Adauga cont" Command="{Binding AddCommand}" Margin="0,0,6,0"
+                            Style="{StaticResource PrimaryButton}" />
+                    <Button Content="Readuga toate" Command="{Binding RestoreAllCommand}" Margin="0,0,6,0" />
                     <Button Content="Reseteaza statistica" Command="{Binding ResetCommand}" Margin="0,0,6,0"
                             Style="{StaticResource DangerButton}" />
                     <Button Content="Reimprospateaza" Command="{Binding RefreshCommand}" Margin="0" />
@@ -34,6 +37,16 @@
                             <GridViewColumn Header="Bonus" Width="100" DisplayMemberBinding="{Binding Bonus}" />
                             <GridViewColumn Header="Sold" Width="140" DisplayMemberBinding="{Binding Balance}" />
                             <GridViewColumn Header="Ultimul payday" Width="160" DisplayMemberBinding="{Binding LastPayday}" />
+                            <GridViewColumn Header="" Width="50">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="✕" Margin="0" Style="{StaticResource IconButton}"
+                                                ToolTip="Sterge acest cont din Finante"
+                                                Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
                         </GridView>
                     </ListView.View>
                 </ListView>

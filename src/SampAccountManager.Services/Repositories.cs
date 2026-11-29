@@ -14,6 +14,14 @@ public sealed class SettingsService
     {
         _paths = paths;
         Settings = JsonFileStore.Load(paths.SettingsFile, () => new AppSettings());
+        // O singura data: instalarile create inainte de v1.0.5 aveau reconectarea
+        // automata oprita. O activam fara sa suprascriem alegerea ulterioara a utilizatorului.
+        if (!Settings.ReconnectDefaultApplied)
+        {
+            Settings.ReconnectEnabled = true;
+            Settings.ReconnectDefaultApplied = true;
+            Save();
+        }
     }
 
     public string LogFolder => string.IsNullOrWhiteSpace(Settings.LogFolder) ? _paths.DefaultLogsDir : Settings.LogFolder!;

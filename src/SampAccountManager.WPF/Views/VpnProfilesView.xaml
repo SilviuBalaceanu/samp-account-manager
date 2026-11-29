@@ -16,16 +16,33 @@
         </DockPanel>
         <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Margin="0,0,0,14" Padding="14">
             <StackPanel>
-                <DockPanel Margin="0,0,0,6">
+                <DockPanel Margin="0,0,0,8">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <Button Content="Incarc regiuni PIA" Command="{Binding LoadPiaCommand}" Width="140" />
+                        <Button Content="Readuga regiuni" Command="{Binding RestorePiaRegionsCommand}" Width="130" />
                         <Button Content="Creeaza profil din regiune" Style="{StaticResource PrimaryButton}" Command="{Binding CreatePiaCommand}" Width="190" />
                     </StackPanel>
-                    <TextBlock Text="Regiuni PIA (abonament standard)" Style="{StaticResource H2}" />
+                    <TextBlock Text="Regiuni PIA (abonament standard)" Style="{StaticResource H2}" Margin="0" />
                 </DockPanel>
-                <TextBlock Text="{Binding PiaInfo}" Style="{StaticResource Muted}" Margin="0,0,0,6" />
-                <ListBox ItemsSource="{Binding PiaRegions}" SelectedItem="{Binding SelectedPiaRegion, Mode=TwoWay}" Height="130"
-                         DisplayMemberPath="Display" ItemContainerStyle="{StaticResource RowItem}" />
+                <DockPanel Margin="0,0,0,8">
+                    <TextBlock Text="Cauta regiune:" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding PiaSearch, UpdateSourceTrigger=PropertyChanged}" Width="260" ToolTip="Filtreaza regiunile dupa nume" />
+                    <TextBlock Text="{Binding PiaInfo}" Style="{StaticResource Muted}" Margin="16,0,0,0" VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox ItemsSource="{Binding PiaRegionsView}" SelectedItem="{Binding SelectedPiaRegion, Mode=TwoWay}"
+                         Height="240" ItemContainerStyle="{StaticResource RowItem}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="✕" Padding="6,2" Margin="0"
+                                        Style="{StaticResource IconButton}" ToolTip="Elimina aceasta regiune"
+                                        Command="{Binding DataContext.RemovePiaRegionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                        CommandParameter="{Binding}" />
+                                <TextBlock Text="{Binding Display}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </StackPanel>
         </Border>
         <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0"

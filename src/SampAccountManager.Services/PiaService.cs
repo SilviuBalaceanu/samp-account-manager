@@ -41,6 +41,24 @@ public sealed class PiaService
     public IReadOnlyList<PiaRegion> Regions { get { lock (_gate) return _regions.ToList(); } }
     public bool IsAuthenticated => _token != null && DateTime.UtcNow < _tokenExpiresUtc;
 
+    /// <summary>Elimina o regiune din lista (de ex. una care nu functioneaza pe server). Persistent.</summary>
+    public void HideRegion(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        var hidden = _settings.Settings.HiddenPiaRegionIds;
+        if (!hidden.Contains(id)) hidden.Add(id);
+        _settings.Touch();
+        lock (_gate) _regions = _regions.Where(r => r.Id != id).ToList();
+    }
+
+    /// <summary>Readoaga toate regiunile eliminate (la urmatoarea incarcare se reiau de pe PIA).</summary>
+    public void RestoreAllRegions()
+    {
+        _settings.Settings.HiddenPiaRegionIds.Clear();
+        _settings.Touch();
+        lock (_gate) _regions = new List<PiaRegion>();
+    }
+
     /// <summary>Parola goala = pastreaza parola deja salvata.</summary>
     public void ConfigureCredentials(string username, string? password)
     {
@@ -122,7 +140,9 @@ public sealed class PiaService
                 ServerHostname = server.TryGetProperty("cn", out var cn) ? cn.GetString() ?? "" : "",
             });
         }
-        list = list.Where(x => x.Id.Length > 0 && WireGuardConfigParser.IsIpv4(x.ServerIp) && x.ServerHostname.Length > 0)
+        var hidden = _settings.Settings.HiddenPiaRegionIds;
+        list = list.Where(x => x.Id.Length > 0 && WireGuardConfigParser.IsIpv4(x.ServerIp) && x.ServerHostname.Length > 0 &&
+                               !hidden.Contains(x.Id))
                    .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
         lock (_gate) _regions = list;
         return list;

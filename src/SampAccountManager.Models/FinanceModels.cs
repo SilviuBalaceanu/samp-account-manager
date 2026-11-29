@@ -50,4 +50,6 @@ public sealed class FinanceData
     public bool ImportDone { get; set; }
     /// <summary>O singura reparatie: reimporta din loguri payday-urile taiete de limita veche.</summary>
     public bool RepairDone { get; set; }
+    /// <summary>Conturi sterse manual din Finante; nu mai sunt re-adaugate automat.</summary>
+    public HashSet<Guid> HiddenAccountIds { get; set; } = new();
 }

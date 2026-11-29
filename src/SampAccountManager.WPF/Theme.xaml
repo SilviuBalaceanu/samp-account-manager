@@ -92,6 +92,22 @@
         <Setter Property="Foreground" Value="{StaticResource BadBrush}" />
     </Style>
 
+    <!-- Buton mic de rand (stergere), discret pana la hover -->
+    <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Foreground" Value="{StaticResource BadBrush}" />
+        <Setter Property="Padding" Value="7,3" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinWidth" Value="30" />
+        <Setter Property="ToolTipService.InitialShowDelay" Value="200" />
+    </Style>
+
+    <Style TargetType="ProgressBar">
+        <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />
+        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Height" Value="5" />
+    </Style>
+
     <!-- Campuri de text -->
     <Style TargetType="TextBox">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
@@ -289,7 +305,12 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="14,10" Margin="0,2">
-                        <TextBlock Text="{Binding Title}" FontSize="14" Foreground="{TemplateBinding Foreground}" />
+                        <Grid>
+                            <Rectangle x:Name="Bar" Width="3" Fill="{StaticResource AccentBrush}"
+                                       HorizontalAlignment="Left" Margin="-14,0,0,0" RadiusX="1.5" RadiusY="1.5"
+                                       Visibility="Collapsed" />
+                            <TextBlock Text="{Binding Title}" FontSize="14" Foreground="{TemplateBinding Foreground}" Margin="4,0,0,0" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -297,7 +318,9 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

@@ -36,6 +36,10 @@ public sealed class SessionController : IDisposable
     public string? ReconnectInfo { get; private set; }
     /// <summary>Gold-ul raportat de server (/stats); null pana il primim.</summary>
     public long? Gold { get; private set; }
+    /// <summary>Nivelul si punctele de respect raportate de server in /stats.</summary>
+    public int? Level { get; private set; }
+    public int? RespectCurrent { get; private set; }
+    public int? RespectMax { get; private set; }
     /// <summary>Ultimul raspuns /stats primit de la server (dovada ca serverul vede contul).</summary>
     public DateTime? LastServerAckUtc { get; private set; }
     /// <summary>Ultimul mesaj real primit de la server (heartbeat, inclusiv RPC-uri de status).</summary>
@@ -161,7 +165,8 @@ public sealed class SessionController : IDisposable
             _userStop = false;
             SessionId = Guid.NewGuid().ToString("N");
             Machine.BeginStart();
-            Gold = null; LastServerAckUtc = null; LastServerSignalUtc = null; _statsRequestedAt = null; _clientCheckAt = null;
+            Gold = null; Level = null; RespectCurrent = null; RespectMax = null;
+            LastServerAckUtc = null; LastServerSignalUtc = null; _statsRequestedAt = null; _clientCheckAt = null;
             _lastSignalCheckUtc = DateTime.UtcNow;
             _lastSignalWarnUtc = DateTime.MinValue;
             _goldRequested = false; _goldPending = false; _lastPaydayNudge = -1; _idConfirmedFromStats = false;
@@ -271,6 +276,16 @@ public sealed class SessionController : IDisposable
                     Changed?.Invoke(this);
                 }
             }
+            // /stats: "Cont: Nivel [38] ... Respect [131/150] ..."
+            var levelMatch = Regex.Match(text, @"\bNivel\s*\[\s*(\d+)\s*\]", RegexOptions.IgnoreCase);
+            if (levelMatch.Success && int.TryParse(levelMatch.Groups[1].Value, out var lvl)) Level = lvl;
+            var respectMatch = Regex.Match(text, @"\bRespect\s*\[\s*(\d+)\s*/\s*(\d+)\s*\]", RegexOptions.IgnoreCase);
+            if (respectMatch.Success && int.TryParse(respectMatch.Groups[1].Value, out var rc) &&
+                int.TryParse(respectMatch.Groups[2].Value, out var rm))
+            {
+                RespectCurrent = rc; RespectMax = rm;
+            }
+            if (levelMatch.Success || respectMatch.Success) Changed?.Invoke(this);
             try { _finance?.Apply(AccountId, Nickname, text, DateTime.UtcNow); }
             catch { /* finantele nu trebuie sa intrerupa sesiunea */ }
             if (_goldPending && TryParseGold(text, out var gold))

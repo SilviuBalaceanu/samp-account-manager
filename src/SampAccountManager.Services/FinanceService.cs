@@ -29,6 +29,7 @@ public sealed class FinanceService
         if (_data.Accounts == null) _data.Accounts = new List<AccountFinance>();
         if (_data.Recent == null) _data.Recent = new List<PaydayRecord>();
         if (_data.ArchivedKeys == null) _data.ArchivedKeys = new HashSet<string>();
+        if (_data.HiddenAccountIds == null) _data.HiddenAccountIds = new HashSet<Guid>();
         // Initializam totalurile cumulative DIN datele existente inainte de orice import:
         // altfel inregistrarile deja prezente ar fi contabilizate de doua ori.
         MigrateLifetime();
@@ -85,6 +86,8 @@ public sealed class FinanceService
         {
             foreach (var a in accounts)
             {
+                // Conturile sterse manual raman sterse si la urmatoarea pornire.
+                if (_data.HiddenAccountIds.Contains(a.Id)) continue;
                 var entry = _data.Accounts.FirstOrDefault(x => x.AccountId == a.Id);
                 if (entry == null)
                 {
@@ -118,6 +121,49 @@ public sealed class FinanceService
             }
         }
         Save();
+    }
+
+    /// <summary>Adauga manual o intrare in Finante (fara cont SA-MP asociat).</summary>
+    public AccountFinance? AddManual(string nickname)
+    {
+        nickname = nickname.Trim();
+        if (nickname.Length == 0) return null;
+        AccountFinance? entry = null;
+        lock (_gate)
+        {
+            if (_data.Accounts.Any(a => a.Nickname.Equals(nickname, StringComparison.OrdinalIgnoreCase))) return null;
+            entry = new AccountFinance { AccountId = Guid.NewGuid(), Nickname = nickname };
+            _data.Accounts.Add(entry);
+        }
+        Save();
+        Changed?.Invoke();
+        return entry;
+    }
+
+    /// <summary>Sterge definitiv un cont din Finante (si ascunde intrarile care ar reveni din loguri).</summary>
+    public void Remove(Guid accountId)
+    {
+        lock (_gate)
+        {
+            var entry = _data.Accounts.FirstOrDefault(a => a.AccountId == accountId);
+            if (entry == null) return;
+            _data.HiddenAccountIds.Add(accountId);
+            _data.Accounts.Remove(entry);
+            _data.Recent.RemoveAll(r => r.AccountId == accountId ||
+                r.Nickname.Equals(entry.Nickname, StringComparison.OrdinalIgnoreCase));
+            foreach (var key in _data.ArchivedKeys.Where(k => k.StartsWith(entry.Nickname + "|", StringComparison.OrdinalIgnoreCase)).ToList())
+                _data.ArchivedKeys.Remove(key);
+        }
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Readauga toate conturile sterse manual (fara a readuga banii vechi din loguri).</summary>
+    public void RestoreAllHidden()
+    {
+        lock (_gate) _data.HiddenAccountIds.Clear();
+        Save();
+        Changed?.Invoke();
     }
 
     public IReadOnlyList<PaydayRecord> Recent

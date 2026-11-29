@@ -3,6 +3,13 @@
 Aplicatie Windows (WPF, .NET 8) pentru conturi SA-MP multiple + client headless in Rust (fara GTA, fara grafica).
 Server implicit: **B-Zone** `rpg.b-zone.ro:7777`.
 
+## Interfata (v1.0.5+)
+- Reconectarea automata e activa implicit; instalarile vechi sunt migrate o singura data la prima pornire.
+- In Sessions, panoul de stat afiseaza ID SA-MP, nivel, respect (cu bara de progres) si gold; goldul se actualizeaza la fiecare /stats, deci butonul dedicat a fost eliminat.
+- Stergerea unui cont se poate face direct din randul lui (butonul ✕), cu confirmare.
+- In Finante poti adauga/sterge manual conturi; cele sterse nu mai reapar automat din loguri („Readuga toate" le readuce).
+- In VPN / PIA poti elimina regiuni care nu functioneaza pe server (persistent), poti cauta regiuni si le poti readuga; lista e mai inalta si are buton de stergere pe fiecare rand.
+
 ## Structura
 ```
 src/SampAccountManager.Models/    modele (cont, server, setari, stari, eveniment)

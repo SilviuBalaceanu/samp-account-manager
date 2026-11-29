@@ -32,7 +32,8 @@ public sealed class AccountsViewModel : ObservableObject
         View.Filter = o => o is AccountRow r && (_search.Length == 0 || r.Nickname.Contains(_search, StringComparison.OrdinalIgnoreCase));
         AddCommand = new RelayCommand(Add);
         EditCommand = new RelayCommand(Edit, () => Selected != null);
-        DeleteCommand = new RelayCommand(Delete, () => Selected != null);
+        DeleteCommand = new RelayCommand(() => Delete(Selected), () => Selected != null);
+        DeleteRowCommand = new RelayCommand(p => Delete(p as AccountRow));
         ConnectCommand = new RelayCommand(Connect, () => Selected != null);
         DisconnectCommand = new RelayCommand(() => { if (Selected != null) _ = _s.Sessions.DisconnectAsync(Selected.Account.Id); }, () => Selected != null);
         ReconnectCommand = new RelayCommand(Reconnect, () => Selected != null);
@@ -42,6 +43,7 @@ public sealed class AccountsViewModel : ObservableObject
     public ICommand AddCommand { get; }
     public ICommand EditCommand { get; }
     public ICommand DeleteCommand { get; }
+    public ICommand DeleteRowCommand { get; }
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand ReconnectCommand { get; }
@@ -107,17 +109,16 @@ public sealed class AccountsViewModel : ObservableObject
         _s.AddActivity($"Cont modificat: {acc.Nickname}");
     }
 
-    private void Delete()
+    private void Delete(AccountRow? row)
     {
-        if (Selected == null) return;
-        var acc = Selected.Account;
+        if (row == null) return;
+        var acc = row.Account;
         if (_s.Sessions.Sessions.Any(x => x.AccountId == acc.Id && x.Machine.IsActive))
         {
             MessageBox.Show("Contul are o sesiune activa. Deconecteaza-l intai.", "Stergere cont", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (MessageBox.Show($"Stergi contul {acc.Nickname}?", "Stergere cont", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        var row = Selected;
         _s.Accounts.Remove(acc);
         Rows.Remove(row);
         _s.AddActivity($"Cont sters: {acc.Nickname}");
@@ -799,10 +800,16 @@ public sealed class FinanceViewModel : ObservableObject
     public ObservableCollection<string> Recent { get; } = new();
     public ICommand RefreshCommand { get; }
     public ICommand ResetCommand { get; }
+    public ICommand AddCommand { get; }
+    public ICommand DeleteRowCommand { get; }
+    public ICommand RestoreAllCommand { get; }
 
     public FinanceViewModel(AppServices s)
     {
         _s = s;
+        AddCommand = new RelayCommand(Add);
+        DeleteRowCommand = new RelayCommand(p => Delete(p as FinanceRow));
+        RestoreAllCommand = new RelayCommand(RestoreAll);
         RefreshCommand = new RelayCommand(Refresh);
         ResetCommand = new RelayCommand(() =>
         {
@@ -813,6 +820,35 @@ public sealed class FinanceViewModel : ObservableObject
         });
         _s.Finance.Changed += () => UiThread.Post(Refresh);
         Refresh();
+    }
+
+    private void Add()
+    {
+        var dlg = new NameInputDialog();
+        dlg.Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
+        if (dlg.ShowDialog() != true) return;
+        if (_s.Finance.AddManual(dlg.Value) == null)
+        {
+            MessageBox.Show("Exista deja o intrare cu acest nume.", "Finante", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        _s.AddActivity("Cont financiar adaugat: " + dlg.Value);
+    }
+
+    private void Delete(FinanceRow? row)
+    {
+        if (row == null) return;
+        if (MessageBox.Show($"Stergi din Finante contul {row.Nickname}?\nIstoricul de payday al acestui cont va fi eliminat.",
+                "Stergere cont financiar", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _s.Finance.Remove(row.Data.AccountId);
+        _s.AddActivity("Cont financiar sters: " + row.Nickname);
+    }
+
+    private void RestoreAll()
+    {
+        _s.Finance.RestoreAllHidden();
+        Refresh();
+        _s.AddActivity("Toate conturile financiare au fost readaugate.");
     }
 
     public string TotalInterest => "Dobanda totala: " + Rows.Sum(r => r.Data.TotalInterest).ToString("N0") + "$";

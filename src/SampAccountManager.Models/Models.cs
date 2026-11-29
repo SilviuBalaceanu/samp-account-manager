@@ -79,7 +79,9 @@ public sealed class AppSettings
     public Guid? DefaultServerId { get; set; }
     public Guid? LastSelectedAccountId { get; set; }
     public Guid? LastUsedAccountId { get; set; }
-    public bool ReconnectEnabled { get; set; }
+    public bool ReconnectEnabled { get; set; } = true;
+    /// <summary>Migrare unica: instalarile vechi aveau reconectarea oprita.</summary>
+    public bool ReconnectDefaultApplied { get; set; }
     public int ReconnectIntervalSeconds { get; set; } = 30;
     public int MaxReconnectAttempts { get; set; } = 3;
 
@@ -87,6 +89,9 @@ public sealed class AppSettings
     public bool SignalWatchEnabled { get; set; } = true;
     /// <summary>Secunde fara niciun mesaj de la server inainte de reconectare (15..300).</summary>
     public int SignalTimeoutSeconds { get; set; } = 60;
+
+    /// <summary>Regiuni PIA pe care utilizatorul le-a eliminat din lista (nu functioneaza pe server).</summary>
+    public List<string> HiddenPiaRegionIds { get; set; } = new();
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public UpdateMode UpdateMode { get; set; } = UpdateMode.CheckOnly;
