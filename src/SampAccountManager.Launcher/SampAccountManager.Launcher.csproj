@@ -9,6 +9,6 @@
     <RootNamespace>SampAccountManager.Launcher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationTitle>SA-MP Account Manager</ApplicationTitle>
-    <Version>1.0.6</Version>
+    <Version>1.0.7</Version>
   </PropertyGroup>
 </Project>

@@ -1,101 +1,145 @@
-<UserControl x:Class="SampAccountManager.WPF.Views.SettingsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="760" HorizontalAlignment="Left">
-            <TextBlock Text="Settings" Style="{StaticResource H1}" Margin="0,0,0,16" />
-
-            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
-                <TextBlock Text="General" Style="{StaticResource H2}" />
-                <CheckBox Content="Porneste aplicatia automat cu Windows" IsChecked="{Binding AutoStart}" />
-                <CheckBox Content="Salvare automata a modificarilor" IsChecked="{Binding AutoSave}" />
-                <Button Content="Salveaza acum" Command="{Binding SaveNowCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"
-                        Visibility="{Binding ManualSaveVisible, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="Server implicit" Style="{StaticResource Muted}" Margin="0,12,0,4" />
-                <ComboBox ItemsSource="{Binding ServerChoices}" SelectedItem="{Binding DefaultServer, Mode=TwoWay}" DisplayMemberPath="Name" Width="320" HorizontalAlignment="Left" />
-            </StackPanel></Border>
-
-            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
-                <TextBlock Text="Loguri" Style="{StaticResource H2}" />
-                <TextBox Text="{Binding LogFolder, Mode=OneWay}" IsReadOnly="True" Margin="0,0,0,8" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Alege folder..." Command="{Binding BrowseLogsCommand}" />
-                    <Button Content="Foloseste folderul implicit" Command="{Binding ResetLogFolderCommand}" />
+<UserControl x:Class="SampAccountManager.WPF.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,6,0">
+            <DockPanel Margin="0,0,0,18" LastChildFill="False">
+                <StackPanel>
+                    <TextBlock Text="Settings" Style="{StaticResource H1}" />
+                    <TextBlock Text="Preferintele aplicatiei, groupsate pe categorii." Style="{StaticResource Muted}" Margin="0,4,0,0" />
                 </StackPanel>
-            </StackPanel></Border>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentVersion, StringFormat='Versiune {0}', Mode=OneWay}"
+                           Style="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+            </DockPanel>
 
-            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
-                <TextBlock Text="Reconectare automata" Style="{StaticResource H2}" />
-                <CheckBox Content="Reconecteaza daca sesiunea cade neasteptat (nu dupa ban sau respingere)" IsChecked="{Binding ReconnectEnabled}" />
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <StackPanel Margin="0,0,16,0">
-                        <TextBlock Text="Interval reconectare (secunde, 1–3600)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+            <WrapPanel>
+                <!-- 01 General -->
+                <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
+                    <StackPanel>
+                        <TextBlock Text="01  ·  General" Style="{StaticResource H2}" />
+                        <TextBlock Text="Pornire, salvare si serverul folosit la conectare."
+                                   Style="{StaticResource Muted}" FontSize="12" Margin="0,-4,0,12" />
+                        <CheckBox Content="Porneste aplicatia automat cu Windows" IsChecked="{Binding AutoStart}" />
+                        <CheckBox Content="Salvare automata a modificarilor" IsChecked="{Binding AutoSave}" />
+                        <Button Content="Salveaza acum" Command="{Binding SaveNowCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Visibility="{Binding ManualSaveVisible, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="Server implicit" Style="{StaticResource Muted}" Margin="0,14,0,4" />
+                        <ComboBox ItemsSource="{Binding ServerChoices}" SelectedItem="{Binding DefaultServer, Mode=TwoWay}"
+                                  Width="320" HorizontalAlignment="Left">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </Border>
+
+                <!-- 02 Loguri -->
+                <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
+                    <StackPanel>
+                        <TextBlock Text="02  ·  Loguri" Style="{StaticResource H2}" />
+                        <TextBlock Text="Jurnalele de sesiune si activitate." Style="{StaticResource Muted}" FontSize="12" Margin="0,-4,0,12" />
+                        <TextBlock Text="Folder curent" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding LogFolder, Mode=OneWay}" IsReadOnly="True" Margin="0,0,0,10" />
                         <StackPanel Orientation="Horizontal">
-                            <TextBox Text="{Binding ReconnectInterval, UpdateSourceTrigger=LostFocus}" Width="120" />
+                            <Button Content="Alege folder..." Command="{Binding BrowseLogsCommand}" />
+                            <Button Content="Foloseste folderul implicit" Command="{Binding ResetLogFolderCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 03 Reconectare -->
+                <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
+                    <StackPanel>
+                        <TextBlock Text="03  ·  Reconectare automata" Style="{StaticResource H2}" />
+                        <TextBlock Text="Ce se intampla cand o sesiune cade sau serverul nu mai trimite semnale."
+                                   Style="{StaticResource Muted}" FontSize="12" Margin="0,-4,0,12" />
+                        <CheckBox Content="Reconecteaza daca sesiunea cade neasteptat (nu dupa ban sau respingere)"
+                                  IsChecked="{Binding ReconnectEnabled}" />
+                        <TextBlock Text="Interval reconectare (secunde, 1–3600)" Style="{StaticResource Muted}" Margin="0,10,0,4" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox Text="{Binding ReconnectInterval, UpdateSourceTrigger=LostFocus}" Width="110" />
                             <Button Content="-1 s" Command="{Binding SubReconnectSecondCommand}" Margin="6,0,0,0" Padding="8,0" />
                             <Button Content="+1 s" Command="{Binding AddReconnectSecondCommand}" Margin="4,0,0,0" Padding="8,0" />
                         </StackPanel>
-                        <TextBlock Text="Valoarea aleasa se foloseste exact. Sub ~30 s serverul poate respinge numele ca duplicat." Style="{StaticResource Muted}" TextWrapping="Wrap" Width="320" Margin="0,4,0,0" />
+                        <TextBlock Text="Incercari maxime" Style="{StaticResource Muted}" Margin="0,10,0,4" />
+                        <TextBox Text="{Binding MaxReconnectAttempts, UpdateSourceTrigger=LostFocus}" Width="110" />
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,14,0,14" />
+                        <CheckBox Content="Verifica semnalul serverului la fiecare 10 s" IsChecked="{Binding SignalWatchEnabled}" />
+                        <TextBlock Text="Timp fara semnal inainte de reconectare (secunde, 15–300)"
+                                   Style="{StaticResource Muted}" Margin="0,8,0,4" />
+                        <TextBox Text="{Binding SignalTimeoutSeconds, UpdateSourceTrigger=LostFocus}" Width="110" />
+                        <TextBlock Text="Sub ~30 s serverul poate vedea numele ca duplicat. Valoarea aleasa se foloseste exact."
+                                   Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
+                </Border>
+
+                <!-- 04 Actualizari -->
+                <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
                     <StackPanel>
-                        <TextBlock Text="Incercari maxime" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding MaxReconnectAttempts, UpdateSourceTrigger=LostFocus}" Width="120" />
+                        <TextBlock Text="04  ·  Actualizari" Style="{StaticResource H2}" />
+                        <TextBlock Text="Verificare GitHub Releases, SHA256 si instalare fara suprascrierea exe-ului in rulare."
+                                   Style="{StaticResource Muted}" FontSize="12" Margin="0,-4,0,12" />
+                        <TextBlock Margin="0,0,0,8">
+                            <Run Text="Versiune instalata: " /><Run Text="{Binding CurrentVersion, Mode=OneWay}" FontWeight="SemiBold" />
+                            <Run Text="     Ultima verificare: " /><Run Text="{Binding LastUpdateCheckText, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock Text="Comportament" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding UpdateModes}" SelectedItem="{Binding UpdateMode, Mode=TwoWay}"
+                                  Width="260" HorizontalAlignment="Left" />
+                        <TextBlock Text="Off = nimic · CheckOnly = anunta · AutoInstall = descarca, verifica si reporneste."
+                                   Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Verifica acum" Command="{Binding CheckUpdateCommand}" />
+                            <Button Content="Instaleaza update-ul" Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding InstallUpdateCommand}" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding AvailableVersionText, StringFormat='Update disponibil: {0}'}" FontWeight="SemiBold"
+                                   Foreground="{StaticResource GoodBrush}" Margin="0,10,0,0"
+                                   Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding AvailableNotes}" TextWrapping="Wrap" Style="{StaticResource Muted}"
+                                   Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding UpdateStatus}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
-                </StackPanel>
-                <CheckBox Content="Verifica periodic daca serverul mai trimite semnale (la fiecare 10 s)" IsChecked="{Binding SignalWatchEnabled}" Margin="0,12,0,0" />
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <TextBlock Text="Timp fara semnal inainte de reconectare (secunde, 15–300)" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBox Text="{Binding SignalTimeoutSeconds, UpdateSourceTrigger=LostFocus}" Width="120" />
-                </StackPanel>
-                <TextBlock Text="Clientul Rust trimite un heartbeat la fiecare 5 s cand primeste mesaje reale de la server. Daca nu vine niciun semnal timp de X secunde si reconectarea e activa, contul se reconecteaza automat."
-                           Style="{StaticResource Muted}" TextWrapping="Wrap" Width="520" Margin="0,6,0,0" />
-            </StackPanel></Border>
+                </Border>
 
-            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
-                <TextBlock Text="Actualizari" Style="{StaticResource H2}" />
-                <TextBlock Margin="0,0,0,4">
-                    <Run Text="Versiune instalata: " /><Run Text="{Binding CurrentVersion, Mode=OneWay}" FontWeight="SemiBold" />
-                    <Run Text="     Ultima verificare: " /><Run Text="{Binding LastUpdateCheckText, Mode=OneWay}" />
-                </TextBlock>
-                <TextBlock Text="Comportament" Style="{StaticResource Muted}" Margin="0,6,0,4" />
-                <ComboBox ItemsSource="{Binding UpdateModes}" SelectedItem="{Binding UpdateMode, Mode=TwoWay}"
-                          Width="260" HorizontalAlignment="Left" />
-                <TextBlock Text="Off = fara verificare; CheckOnly = anunta doar; AutoInstall = descarca, verifica SHA256 si reporneste automat."
-                           Style="{StaticResource Muted}" TextWrapping="Wrap" Width="520" Margin="0,4,0,8" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Verifica acum" Command="{Binding CheckUpdateCommand}" />
-                    <Button Content="Instaleaza update-ul" Style="{StaticResource PrimaryButton}" Command="{Binding InstallUpdateCommand}" Margin="8,0,0,0" />
-                </StackPanel>
-                <TextBlock Text="{Binding AvailableVersionText, StringFormat='Update disponibil: {0}'}" FontWeight="SemiBold"
-                           Foreground="#3DD68C" Margin="0,8,0,0" Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="{Binding AvailableNotes}" TextWrapping="Wrap" Width="520" Style="{StaticResource Muted}"
-                           Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="{Binding UpdateStatus}" Style="{StaticResource Muted}" TextWrapping="Wrap" Width="520" Margin="0,8,0,0" />
-            </StackPanel></Border>
+                <!-- 05 PIA -->
+                <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
+                    <StackPanel>
+                        <TextBlock Text="05  ·  PIA VPN" Style="{StaticResource H2}" />
+                        <TextBlock Text="Abonament standard, fara IP dedicat. Parola e stocata protejat cu DPAPI."
+                                   Style="{StaticResource Muted}" FontSize="12" Margin="0,-4,0,12" />
+                        <TextBlock Text="Username PIA" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding PiaUsername, UpdateSourceTrigger=PropertyChanged}" Width="320"
+                                 HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <TextBlock Text="Parola PIA (lasa gol ca sa pastrezi parola salvata)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <PasswordBox x:Name="PiaPassBox" Width="320" HorizontalAlignment="Left"
+                                     PasswordChanged="PiaPassBox_PasswordChanged" Margin="0,0,0,10" />
+                        <WrapPanel>
+                            <Button Content="Salveaza credentiale" Style="{StaticResource PrimaryButton}" Command="{Binding SavePiaCommand}" />
+                            <Button Content="Testeaza autentificarea" Command="{Binding TestPiaCommand}" />
+                            <Button Content="Incarc regiuni" Command="{Binding RefreshPiaCommand}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding PiaStatus}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                        <TextBlock Text="{Binding PiaRegionCount}" Style="{StaticResource Muted}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
 
-            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
-                <TextBlock Text="PIA VPN (abonament standard, fara IP dedicat)" Style="{StaticResource H2}" />
-                <TextBlock Text="Credentialele se folosesc pentru a genera automat tuneluri WireGuard pentru regiunea aleasa per cont. Parola e stocata protejat cu DPAPI." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10" />
-                <TextBlock Text="Username PIA" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                <TextBox Text="{Binding PiaUsername, UpdateSourceTrigger=PropertyChanged}" Width="320" HorizontalAlignment="Left" Margin="0,0,0,8" />
-                <TextBlock Text="Parola PIA (lasa gol ca sa pastrezi parola salvata)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                <PasswordBox x:Name="PiaPassBox" Width="320" HorizontalAlignment="Left" PasswordChanged="PiaPassBox_PasswordChanged" Margin="0,0,0,8" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Salveaza credentiale" Style="{StaticResource PrimaryButton}" Command="{Binding SavePiaCommand}" />
-                    <Button Content="Testeaza autentificarea" Command="{Binding TestPiaCommand}" />
-                    <Button Content="Incarc regiuni" Command="{Binding RefreshPiaCommand}" />
-                </StackPanel>
-                <TextBlock Text="{Binding PiaStatus}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                <TextBlock Text="{Binding PiaRegionCount}" Style="{StaticResource Muted}" Margin="0,2,0,0" />
-            </StackPanel></Border>
-
-            <Border Style="{StaticResource Card}"><StackPanel>
-                <TextBlock Text="Backup si restaurare" Style="{StaticResource H2}" />
-                <TextBlock Text="Salveaza conturile, serverele si setarile intr-un .zip. Parolele raman criptate DPAPI, deci pot fi folosite doar de acelasi utilizator Windows." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Creeaza backup" Style="{StaticResource PrimaryButton}" Command="{Binding BackupCommand}" />
-                    <Button Content="Restaureaza..." Command="{Binding RestoreCommand}" />
-                </StackPanel>
-                <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0" />
-            </StackPanel></Border>
+                <!-- 06 Backup -->
+                <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
+                    <StackPanel>
+                        <TextBlock Text="06  ·  Backup si restaurare" Style="{StaticResource H2}" />
+                        <TextBlock Text="Conturile, serverele si setarile intr-un .zip. Parolele raman legate de acelasi utilizator Windows."
+                                   Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,-4,0,12" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Creeaza backup" Style="{StaticResource PrimaryButton}" Command="{Binding BackupCommand}" />
+                            <Button Content="Restaureaza..." Command="{Binding RestoreCommand}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
