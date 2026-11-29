@@ -73,11 +73,13 @@
                             <Button Content="RECONNECT" Command="{Binding ReconnectCommand}" Width="110" />
                         </StackPanel>
                         <TextBlock Text="{Binding Nickname, StringFormat='Chat / comenzi pentru {0}'}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                        <DockPanel Margin="0,0,0,12">
+                        <DockPanel Margin="0,0,0,4">
                             <Button DockPanel.Dock="Right" Content="Trimite" Command="{Binding SendChatCommand}" Margin="6,0,0,0" />
                             <TextBox Text="{Binding ChatText, UpdateSourceTrigger=PropertyChanged}"
                                      KeyDown="ChatBox_KeyDown" IsEnabled="{Binding CanSendChat}" />
                         </DockPanel>
+                        <TextBlock Text="Apasa Enter sau butonul Trimite. Exemplu B-Zone: /stats (si /status e acceptat)."
+                                   Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,12" />
                         <TextBlock Text="Log sesiune" Style="{StaticResource H2}" />
                     </StackPanel>
                     <ListBox ItemsSource="{Binding Log}" FontFamily="Consolas" FontSize="12" />

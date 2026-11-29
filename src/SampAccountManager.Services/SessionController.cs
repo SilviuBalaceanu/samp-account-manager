@@ -358,6 +358,8 @@ public sealed class SessionController : IDisposable
     {
         text = text.Trim();
         if (text.Length == 0 || text.Length > 240) return;
+        // B-Zone foloseste /stats; multi utilizatori scriu /status din obisnuinta.
+        if (text.Equals("/status", StringComparison.OrdinalIgnoreCase)) text = "/stats";
         if (text.Equals("/stats", StringComparison.OrdinalIgnoreCase)) _goldPending = true;
         _proc?.SendChat(text);
     }
