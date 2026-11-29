@@ -52,9 +52,13 @@ public static class UiThread
     public static void Post(Action a)
     {
         var d = Application.Current?.Dispatcher;
-        if (d == null) return;
-        if (d.CheckAccess()) a();
-        else d.BeginInvoke(a);
+        if (d == null || d.HasShutdownStarted) return;
+        try
+        {
+            if (d.CheckAccess()) a();
+            else d.BeginInvoke(a);
+        }
+        catch (InvalidOperationException) { /* dispatcher deja inchis la iesire */ }
     }
 }
 

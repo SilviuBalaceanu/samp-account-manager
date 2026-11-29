@@ -13,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\SampAccountManager.Core\SampAccountManager.Core.csproj" />
     <ProjectReference Include="..\SampAccountManager.Models\SampAccountManager.Models.csproj" />
+    <ProjectReference Include="..\SampAccountManager.Services\SampAccountManager.Services.csproj" />
   </ItemGroup>
 </Project>

@@ -31,6 +31,7 @@
                         <StackPanel>
                             <TextBlock Text="{Binding Nickname}" FontSize="15" FontWeight="SemiBold" />
                             <TextBlock Text="{Binding LastUsedText}" Style="{StaticResource Muted}" FontSize="12" />
+                            <TextBlock Text="{Binding VpnText}" Style="{StaticResource Muted}" FontSize="11" />
                             <TextBlock Text="{Binding Notes}" Style="{StaticResource Muted}" FontSize="12" Visibility="{Binding Notes, Converter={StaticResource NullToCollapsed}}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

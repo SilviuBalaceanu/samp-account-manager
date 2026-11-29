@@ -19,13 +19,23 @@ public static class StateText
 
 public sealed class AccountRow : ObservableObject
 {
+    private readonly AppServices? _services;
     public Account Account { get; }
     private SessionState _state = SessionState.Offline;
 
-    public AccountRow(Account a) => Account = a;
+    public AccountRow(Account a, AppServices? services = null) { Account = a; _services = services; }
 
     public string Nickname => Account.Nickname;
     public string Notes => Account.Notes;
+    public string VpnText
+    {
+        get
+        {
+            if (Account.VpnProfileId is not { } id) return "Fara VPN (iesire directa)";
+            var p = _services?.VpnProfiles.Items.FirstOrDefault(x => x.Id == id);
+            return p == null ? "VPN necunoscut" : $"VPN: {p.Name} ({p.PublicIp})";
+        }
+    }
     public string LastUsedText => Account.LastUsedAt is { } d ? "Ultima utilizare: " + d.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "Neutilizat inca";
     public SessionState State { get => _state; private set { if (Set(ref _state, value)) OnPropertyChanged(nameof(StateLabel)); } }
     public string StateLabel => StateText.Of(_state);
@@ -35,6 +45,7 @@ public sealed class AccountRow : ObservableObject
         if (state != null) State = state.Value;
         OnPropertyChanged(nameof(Nickname));
         OnPropertyChanged(nameof(Notes));
+        OnPropertyChanged(nameof(VpnText));
         OnPropertyChanged(nameof(LastUsedText));
     }
 }
@@ -78,16 +89,47 @@ public sealed class SessionRow : ObservableObject
         ConnectCommand = new RelayCommand(Connect, () => CanConnect);
         DisconnectCommand = new RelayCommand(() => _ = Controller.StopAsync(), () => CanDisconnect);
         ReconnectCommand = new RelayCommand(Reconnect, () => Controller.Machine.State != SessionState.Disconnecting);
+        SendChatCommand = new RelayCommand(SendChat, () => Controller.Machine.IsActive);
+        RefreshGoldCommand = new RelayCommand(() => Controller.RequestGold(), () => Controller.Machine.IsActive);
     }
 
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand ReconnectCommand { get; }
+    public ICommand SendChatCommand { get; }
+    public ICommand RefreshGoldCommand { get; }
+
+    private string _chatText = "";
+    public string ChatText { get => _chatText; set => Set(ref _chatText, value); }
+
+    private void SendChat()
+    {
+        var text = _chatText.Trim();
+        if (text.Length == 0) return;
+        Controller.SendChat(text);
+        ChatText = "";
+    }
 
     public string Nickname => Controller.Nickname;
     public string ServerText => $"{Controller.Server.Name} ({Controller.Server.Host}:{Controller.Server.Port})";
+    public string VpnText
+    {
+        get
+        {
+            var p = Controller.VpnProfile;
+            if (p == null) return "Fara VPN (iesire directa)";
+            var local = WireGuardConfigParser.TryParse(p.ConfigText, out var cfg, out _) ? cfg.LocalIp : "?";
+            return $"VPN: {p.Name} · IP public {p.PublicIp} · IP local {local}";
+        }
+    }
     public SessionState State => Controller.Machine.State;
     public string StateLabel => StateText.Of(State);
+    public string PlayerIdText => Controller.Machine.PlayerId is { } id
+        ? $"ID: {id}" : "ID: -";
+    public string GoldText => Controller.Gold is { } g ? $"Gold: {g:N0}" : "Gold: -";
+    public string ServerAckText => Controller.LastServerAckUtc is { } a
+        ? "Confirmat de server la " + a.ToLocalTime().ToString("HH:mm") : "Fara confirmare /stats";
+    public bool CanSendChat => Controller.Machine.IsActive;
     public bool CanConnect => !Controller.Machine.IsActive;
     public bool CanDisconnect => Controller.Machine.IsActive && State != SessionState.Disconnecting;
 
@@ -127,15 +169,22 @@ public sealed class SessionRow : ObservableObject
 
     public void Refresh()
     {
-        foreach (var n in new[] { nameof(ServerText), nameof(State), nameof(StateLabel), nameof(CanConnect), nameof(CanDisconnect),
-                     nameof(ConnectedFor), nameof(PositionText), nameof(ServerNameText), nameof(Note) })
+        foreach (var n in new[] { nameof(ServerText), nameof(VpnText), nameof(State), nameof(StateLabel), nameof(CanConnect), nameof(CanDisconnect),
+                     nameof(ConnectedFor), nameof(PositionText), nameof(ServerNameText), nameof(Note),
+                     nameof(PlayerIdText), nameof(GoldText), nameof(ServerAckText), nameof(CanSendChat) })
             OnPropertyChanged(n);
         ((RelayCommand)ConnectCommand).Raise();
         ((RelayCommand)DisconnectCommand).Raise();
         ((RelayCommand)ReconnectCommand).Raise();
+        ((RelayCommand)SendChatCommand).Raise();
+        ((RelayCommand)RefreshGoldCommand).Raise();
     }
 
-    public void Tick() { OnPropertyChanged(nameof(ConnectedFor)); }
+    public void Tick()
+    {
+        Controller.Tick();
+        OnPropertyChanged(nameof(ConnectedFor));
+    }
 
     public void AddLog(string line)
     {
@@ -145,11 +194,11 @@ public sealed class SessionRow : ObservableObject
 
     private Account? FindAccount() => _s.Accounts.Items.FirstOrDefault(a => a.Id == Controller.AccountId);
 
-    private void Connect()
+    private async void Connect()
     {
         var a = FindAccount();
         if (a == null) return;
-        var err = _s.Sessions.Connect(a, Controller.Server);
+        var err = await _s.Sessions.ConnectAsync(a, Controller.Server);
         if (err != null) System.Windows.MessageBox.Show(err, "Conectare", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
     }
 

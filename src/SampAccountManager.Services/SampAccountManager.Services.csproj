@@ -6,6 +6,9 @@
     <RootNamespace>SampAccountManager.Services</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="pia-ca.rsa.4096.crt" LogicalName="SampAccountManager.Services.pia-ca.rsa.4096.crt" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SampAccountManager.Core\SampAccountManager.Core.csproj" />
     <ProjectReference Include="..\SampAccountManager.Models\SampAccountManager.Models.csproj" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />

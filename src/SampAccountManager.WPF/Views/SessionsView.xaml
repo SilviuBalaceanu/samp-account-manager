@@ -1,10 +1,15 @@
 <UserControl x:Class="SampAccountManager.WPF.Views.SessionsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-            <Button DockPanel.Dock="Right" Content="Deconecteaza toate" Style="{StaticResource DangerButton}" Command="{Binding DisconnectAllCommand}" Margin="0" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Content="Conecteaza tot" Command="{Binding ConnectAllCommand}" Margin="0,0,6,0" />
+                <Button Content="Reconecteaza tot" Command="{Binding ReconnectAllCommand}" Margin="0,0,6,0" />
+                <Button Content="Deconecteaza toate" Style="{StaticResource DangerButton}" Command="{Binding DisconnectAllCommand}" />
+            </StackPanel>
             <StackPanel>
                 <TextBlock Text="Sessions" Style="{StaticResource H1}" />
-                <TextBlock Text="Fiecare cont are propriul proces headless si propriul jurnal. Pornirea se face din pagina Accounts." Style="{StaticResource Muted}" />
+                <TextBlock Text="Conectare/reconectare in masa: conturile pornesc pe rand, cu 5 secunde intre ele." Style="{StaticResource Muted}" />
+                <TextBlock Text="{Binding BulkStatus}" Style="{StaticResource Muted}" Margin="0,4,0,0" />
             </StackPanel>
         </DockPanel>
         <Grid>
@@ -25,6 +30,12 @@
                                 <TextBlock Text="{Binding Nickname}" FontWeight="SemiBold" FontSize="15" />
                             </DockPanel>
                             <TextBlock Text="{Binding ServerText}" Style="{StaticResource Muted}" FontSize="12" />
+                            <TextBlock Text="{Binding VpnText}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding PlayerIdText}" Style="{StaticResource Muted}" FontSize="12" Margin="0,0,12,0" />
+                                <TextBlock Text="{Binding GoldText}" Style="{StaticResource Muted}" FontSize="12" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding ServerAckText}" Style="{StaticResource Muted}" FontSize="11" />
                             <TextBlock Text="{Binding ConnectedFor}" Style="{StaticResource Muted}" FontSize="12" />
                         </StackPanel>
                     </DataTemplate>
@@ -40,7 +51,14 @@
                             <TextBlock Text="{Binding StateLabel}" FontSize="15" Foreground="{Binding State, Converter={StaticResource StateBrush}}" VerticalAlignment="Center" />
                         </StackPanel>
                         <TextBlock Text="{Binding ServerText}" Style="{StaticResource Muted}" />
+                        <TextBlock Text="{Binding VpnText}" Style="{StaticResource Muted}" />
                         <TextBlock Text="{Binding ServerNameText}" Style="{StaticResource Muted}" Visibility="{Binding ServerNameText, Converter={StaticResource NullToCollapsed}}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <TextBlock Text="{Binding PlayerIdText}" Foreground="{StaticResource AccentBrush}" Margin="0,0,16,0" />
+                            <TextBlock Text="{Binding GoldText}" Foreground="{StaticResource GoodBrush}" Margin="0,0,10,0" />
+                            <Button Content="Gold" Command="{Binding RefreshGoldCommand}" Padding="8,2" Margin="0" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding ServerAckText}" Style="{StaticResource Muted}" FontSize="12" />
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <TextBlock Text="Timp conectat: " Style="{StaticResource Muted}" />
                             <TextBlock Text="{Binding ConnectedFor}" />
@@ -54,6 +72,12 @@
                             <Button Content="DISCONNECT" Command="{Binding DisconnectCommand}" Width="110" />
                             <Button Content="RECONNECT" Command="{Binding ReconnectCommand}" Width="110" />
                         </StackPanel>
+                        <TextBlock Text="{Binding Nickname, StringFormat='Chat / comenzi pentru {0}'}" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Content="Trimite" Command="{Binding SendChatCommand}" Margin="6,0,0,0" />
+                            <TextBox Text="{Binding ChatText, UpdateSourceTrigger=PropertyChanged}"
+                                     KeyDown="ChatBox_KeyDown" IsEnabled="{Binding CanSendChat}" />
+                        </DockPanel>
                         <TextBlock Text="Log sesiune" Style="{StaticResource H2}" />
                     </StackPanel>
                     <ListBox ItemsSource="{Binding Log}" FontFamily="Consolas" FontSize="12" />

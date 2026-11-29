@@ -10,17 +10,28 @@ public static class JsonFileStore
 
     public static T Load<T>(string path, Func<T> fallback)
     {
-        try
+        lock (Gate)
         {
-            if (!File.Exists(path)) return fallback();
-            var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<T>(json, Options) ?? fallback();
-        }
-        catch
-        {
-            // fisier corupt: il pastram ca .corrupt si pornim curat
-            try { File.Move(path, path + ".corrupt-" + DateTime.Now.ToString("yyyyMMddHHmmss")); } catch { }
-            return fallback();
+            // O eroare temporara de I/O (antivirus, backup in curs) nu inseamna "corupt".
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(path)) return fallback();
+                    var json = File.ReadAllText(path);
+                    return JsonSerializer.Deserialize<T>(json, Options) ?? fallback();
+                }
+                catch (JsonException)
+                {
+                    // fisier corupt: il pastram ca .corrupt si pornim curat
+                    try { File.Move(path, path + ".corrupt-" + DateTime.Now.ToString("yyyyMMddHHmmss")); } catch { }
+                    return fallback();
+                }
+                catch (IOException) when (attempt < 2)
+                {
+                    Thread.Sleep(100 * (attempt + 1));
+                }
+            }
         }
     }
 

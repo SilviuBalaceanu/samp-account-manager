@@ -3,7 +3,7 @@
 //! raspuns la ID_AUTH_KEY, ID_NEW_INCOMING_CONNECTION. Adaptat dupa RakClient (WTFPL).
 //! Nu se trimite niciun fel de identitate falsificata: nu exista proxy, nu exista GPCI generat.
 
-use std::net::{SocketAddr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -44,6 +44,8 @@ pub enum Command {
     /// Pachet brut (ex. sincronizare), cu fiabilitate si canal.
     Send { data: Vec<u8>, reliability: Reliability, channel: u8 },
     Disconnect,
+    /// Inchide sesiunea cu un motiv explicit (ex. respingere de la server).
+    Fail(DisconnectReason),
 }
 
 #[derive(Debug)]
@@ -51,7 +53,8 @@ pub enum RakEvent {
     Connected { body: Vec<u8> },
     Rpc { id: u8, payload: Vec<u8> },
     Packet { data: Vec<u8> },
-    Disconnected(DisconnectReason),
+    /// `detail` contine eroarea socketului sau contextul local, ca sa se vada in log de ce s-a oprit sesiunea.
+    Disconnected { reason: DisconnectReason, detail: Option<String> },
 }
 
 pub struct Peer {
@@ -69,8 +72,47 @@ impl Peer {
     }
 }
 
-pub fn connect(server: SocketAddrV4, password: Option<String>) -> std::io::Result<Peer> {
-    let socket = UdpSocket::bind(("0.0.0.0", 0))?;
+/// `bind_ip` = IP-ul local al interfatei VPN. Legarea socketului la acest IP forteaza
+/// iesirea pachetelor prin tunelul WireGuard curent (fiecare sesiune are propriul IP).
+#[cfg(windows)]
+fn bind_to_interface(socket: &UdpSocket, index: u32) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+    #[link(name = "ws2_32")]
+    extern "system" {
+        fn setsockopt(socket: usize, level: i32, optname: i32, value: *const u8, optlen: i32) -> i32;
+    }
+    const IPPROTO_IP: i32 = 0;
+    const IP_UNICAST_IF: i32 = 31;
+    // MSDN: pentru IPv4 valoarea trebuie data in network byte order.
+    let value = index.to_be();
+    let rc = unsafe {
+        setsockopt(socket.as_raw_socket() as usize, IPPROTO_IP, IP_UNICAST_IF,
+                   &value as *const u32 as *const u8, std::mem::size_of::<u32>() as i32)
+    };
+    if rc != 0 { return Err(std::io::Error::last_os_error()); }
+    Ok(())
+}
+
+pub fn connect(server: SocketAddrV4, password: Option<String>, bind_ip: Option<Ipv4Addr>, bind_if: Option<u32>) -> std::io::Result<Peer> {
+    #[cfg(not(windows))]
+    let _ = bind_if;
+    // Preferam IP_UNICAST_IF (forteaza interfata corecta cand mai multe tuneluri
+    // au aceeasi ruta /32), dar daca esueaza facem fallback la bind pe IP-ul tunelului.
+    #[cfg(windows)]
+    let socket = if let Some(index) = bind_if {
+        let s = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))?;
+        match bind_to_interface(&s, index) {
+            Ok(()) => s,
+            Err(e) => match bind_ip {
+                Some(ip) => UdpSocket::bind(SocketAddrV4::new(ip, 0))?,
+                None => return Err(e),
+            },
+        }
+    } else {
+        UdpSocket::bind(SocketAddrV4::new(bind_ip.unwrap_or(Ipv4Addr::UNSPECIFIED), 0))?
+    };
+    #[cfg(not(windows))]
+    let socket = UdpSocket::bind(SocketAddrV4::new(bind_ip.unwrap_or(Ipv4Addr::UNSPECIFIED), 0))?;
     socket.set_read_timeout(Some(TICK))?;
     socket.connect(SocketAddr::V4(server))?;
     let (cmd_tx, cmd_rx) = mpsc::channel();
@@ -105,9 +147,13 @@ struct Task {
     last_handshake: Instant,
     last_keepalive: Instant,
     last_recv: Instant,
+    /// Actualizat doar cand primim mesaje reale (nu simple ACK-uri): detecteaza
+    /// serverul care "ghost-uieste" clientul, cu socketul inca viu.
+    last_message: Instant,
     last_tick: Instant,
     open_sent: bool,
     query_sent_at: Instant,
+    last_query_ping: Instant,
     stop: bool,
 }
 
@@ -134,9 +180,11 @@ impl Task {
             last_handshake: now,
             last_keepalive: now,
             last_recv: now,
+            last_message: now,
             last_tick: now,
             open_sent: false,
             query_sent_at: now,
+            last_query_ping: now,
             stop: false,
         }
     }
@@ -148,7 +196,11 @@ impl Task {
     }
 
     fn finish(&mut self, reason: DisconnectReason) {
-        self.emit(RakEvent::Disconnected(reason));
+        self.finish_with(reason, None);
+    }
+
+    fn finish_with(&mut self, reason: DisconnectReason, detail: Option<String>) {
+        self.emit(RakEvent::Disconnected { reason, detail });
         self.stop = true;
     }
 
@@ -162,13 +214,16 @@ impl Task {
                     self.on_datagram(&d);
                 }
                 Ok(_) => {}
+                // WSA_IO_PENDING (997) e o stare normala pe socketurile UDP Windows
+                // cu I/O suprapus, nu o eroare: interpretarea ca fatala oprea sesiunea.
+                Err(e) if e.raw_os_error() == Some(997) => {}
                 Err(e) => match e.kind() {
                     std::io::ErrorKind::WouldBlock
                     | std::io::ErrorKind::TimedOut
                     | std::io::ErrorKind::ConnectionReset
                     | std::io::ErrorKind::ConnectionRefused => {}
                     _ => {
-                        self.finish(DisconnectReason::ConnectionLost);
+                        self.finish_with(DisconnectReason::ConnectionLost, Some(e.to_string()));
                         break;
                     }
                 },
@@ -267,11 +322,18 @@ impl Task {
                 self.flush();
                 self.finish(DisconnectReason::Local);
             }
+            Command::Fail(reason) => self.finish(reason),
         }
     }
 
     fn on_tick(&mut self) {
         let now = Instant::now();
+        // Serverele cu filtru anti-DDoS accepta pachetele de connect doar de pe IP-urile
+        // care au trimis recent query-ul SAMP. Whitelist-ul expira in cateva secunde.
+        if now.duration_since(self.last_query_ping) >= Duration::from_secs(5) {
+            self.last_query_ping = now;
+            self.send_query();
+        }
         if self.phase != Phase::Connected {
             if now >= self.deadline {
                 self.finish(DisconnectReason::Timeout);
@@ -287,6 +349,10 @@ impl Task {
             }
         } else {
             if now.duration_since(self.last_recv) >= PEER_TIMEOUT {
+                self.finish(DisconnectReason::Timeout);
+                return;
+            }
+            if now.duration_since(self.last_message) >= Duration::from_secs(60) {
                 self.finish(DisconnectReason::Timeout);
                 return;
             }
@@ -316,6 +382,7 @@ impl Task {
             Err(_) => return,
         };
         self.last_recv = now;
+        if !delivered.is_empty() { self.last_message = now; }
         for m in delivered {
             self.handle_message(m);
             if self.stop {
@@ -370,6 +437,19 @@ impl Task {
             }
             ID_AUTH_KEY => self.handle_auth_key(&m),
             ID_TIMESTAMP | ID_RPC => {
+                // Ping-urile pot veni inveluite in ID_TIMESTAMP: trebuie sa raspundem
+                // cu ID_CONNECTED_PONG, altfel serverul considera clientul "expirat"
+                // si dupa un timp ignora RPC-urile lui (comenzi /stats etc).
+                if m.first() == Some(&ID_TIMESTAMP) && m.get(5) == Some(&ID_INTERNAL_PING) {
+                    if let Some(echo) = m.get(1..5) {
+                        let mut pong = vec![ID_CONNECTED_PONG];
+                        pong.extend_from_slice(echo);
+                        pong.extend_from_slice(&(self.started.elapsed().as_millis() as u32).to_le_bytes());
+                        self.rel.enqueue(&pong, Reliability::Unreliable, 0);
+                        self.flush();
+                    }
+                    return;
+                }
                 if let Some((rid, payload)) = parse_rpc(&m) {
                     self.emit(RakEvent::Rpc { id: rid, payload });
                 }
@@ -397,6 +477,7 @@ fn is_offline_id(id: u8) -> bool {
             | ID_NO_FREE_INCOMING_CONNECTIONS
             | ID_CONNECTION_BANNED
             | ID_CONNECTION_ATTEMPT_FAILED
+            | ID_INVALID_PASSWORD
     )
 }
 

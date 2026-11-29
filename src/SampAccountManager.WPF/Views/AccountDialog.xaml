@@ -10,6 +10,9 @@
         <PasswordBox x:Name="PassBox" Margin="0,0,0,12" />
         <TextBlock Text="Note (optional)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
         <TextBox x:Name="NotesBox" Margin="0,0,0,12" />
+        <TextBlock Text="VPN (IP dedicat PIA)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+        <ComboBox x:Name="VpnCombo" DisplayMemberPath="Name" Margin="0,0,0,4" />
+        <TextBlock Text="Fiecare cont poate folosi alt tunel WireGuard. &quot;Fara VPN&quot; = iesire directa." Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12" />
         <TextBlock x:Name="ErrorText" Foreground="{StaticResource BadBrush}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="Anuleaza" IsCancel="True" />

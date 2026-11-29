@@ -9,8 +9,9 @@
 //!    activa (server -> client) cel putin ONLINE_AFTER.
 
 use std::io::Write;
-use std::net::SocketAddrV4;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::bitstream::{BitStreamReader, BitStreamWriter};
@@ -24,6 +25,12 @@ const RPC_SHOW_DIALOG: u8 = 61;
 const RPC_DIALOG_RESPONSE: u8 = 62;
 const RPC_SET_SPAWN_INFO: u8 = 68;
 const RPC_CLIENT_MESSAGE: u8 = 93;
+/// Verificare de client ceruta de server (nu ii raspundem: nu emulem anti-cheat).
+const RPC_CLIENT_CHECK: u8 = 103;
+/// Client -> server: text de chat (u8 lungime + bytes).
+const RPC_CHAT: u8 = 101;
+/// Client -> server: comanda slash (u32 lungime + bytes, inclusiv '/').
+const RPC_SERVER_COMMAND: u8 = 50;
 const RPC_SET_PLAYER_POS: u8 = 12;
 const RPC_TOGGLE_SPECTATING: u8 = 124;
 const RPC_REQUEST_CLASS: u8 = 128;
@@ -50,6 +57,10 @@ const AUTH_CONFIRM_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct Config {
     pub session_id: String,
     pub server: SocketAddrV4,
+    /// IP local al interfatei VPN (WireGuard). None = iesire directa (0.0.0.0).
+    pub bind_ip: Option<Ipv4Addr>,
+    /// Windows interface index (Wintun) — folosit cu IP_UNICAST_IF.
+    pub bind_if: Option<u32>,
     pub nick: String,
     pub password: String,
     pub server_password: Option<String>,
@@ -128,6 +139,7 @@ struct Session<'a> {
     dialog_pending: bool,
     auth_started: bool,
     auth_completed: bool,
+    spectating: bool,
     spawn_info: Option<(f32, f32, f32)>,
     spawn_attempts: u32,
     last_spawn_request: Option<Instant>,
@@ -137,12 +149,22 @@ struct Session<'a> {
     position: Option<(f32, f32, f32)>,
     last_sync: Option<Instant>,
     sync_announced: bool,
+    /// RPC-uri necunoscute, logate o singura data (diagnostic: ex. verificari client).
+    unknown_rpcs: HashSet<u8>,
 }
 
 /// Ruleaza sesiunea pana la deconectare. Returneaza motivul final.
 pub fn run(cfg: &Config, out: &Out, stdin_rx: &Receiver<crate::json::Object>) -> DisconnectReason {
+    // Raportam legatura VPN inainte de orice pachet: WPF poate verifica faptul ca
+    // procesul a folosit intr-adevar IP-ul local al tunelului, nu doar ca l-a primit.
+    if let Some(ip) = cfg.bind_ip {
+        // Cu --bind-if socketul e legat la 0.0.0.0 si traficul e fortat pe interfata;
+        // nu putem afirma ca IP-ul a fost folosit ca adresa locala.
+        let status = if cfg.bind_if.is_some() { "interface" } else { "bound" };
+        out.event("VpnBinding", Obj::new().str("localIp", &ip.to_string()).str("status", status));
+    }
     out.event("Connecting", Obj::new().str("host", &cfg.server.ip().to_string()).int("port", cfg.server.port() as i64));
-    let peer = match transport::connect(cfg.server, cfg.server_password.clone()) {
+    let peer = match transport::connect(cfg.server, cfg.server_password.clone(), cfg.bind_ip, cfg.bind_if) {
         Ok(p) => p,
         Err(e) => {
             out.event("ConnectionError", Obj::new().str("code", "SocketError").str("message", &format!("socket UDP: {e}")));
@@ -162,6 +184,7 @@ pub fn run(cfg: &Config, out: &Out, stdin_rx: &Receiver<crate::json::Object>) ->
         dialog_pending: false,
         auth_started: false,
         auth_completed: false,
+        spectating: true,
         spawn_info: None,
         spawn_attempts: 0,
         last_spawn_request: None,
@@ -170,6 +193,7 @@ pub fn run(cfg: &Config, out: &Out, stdin_rx: &Receiver<crate::json::Object>) ->
         position: None,
         last_sync: None,
         sync_announced: false,
+        unknown_rpcs: HashSet::new(),
     };
     let reason = s.main_loop(stdin_rx);
     s.peer.join();
@@ -185,19 +209,27 @@ impl<'a> Session<'a> {
         loop {
             // comenzi de la WPF
             while let Ok(cmd) = stdin_rx.try_recv() {
-                if crate::json::get_str(&cmd, "cmd") == Some("disconnect") {
-                    let _ = self.peer.cmd.send(Command::Disconnect);
+                match crate::json::get_str(&cmd, "cmd") {
+                    Some("disconnect") => {
+                        let _ = self.peer.cmd.send(Command::Disconnect);
+                    }
+                    Some("chat") => {
+                        if let Some(text) = crate::json::get_str(&cmd, "text") {
+                            self.send_chat(text);
+                        }
+                    }
+                    _ => {}
                 }
             }
             match self.peer.events.recv_timeout(Duration::from_millis(25)) {
-                Ok(RakEvent::Disconnected(reason)) => {
-                    self.on_disconnected(reason);
+                Ok(RakEvent::Disconnected { reason, detail }) => {
+                    self.on_disconnected(reason, detail.as_deref());
                     return reason;
                 }
                 Ok(ev) => self.on_event(ev),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    self.on_disconnected(DisconnectReason::ConnectionLost);
+                    self.on_disconnected(DisconnectReason::ConnectionLost, Some("canalul de transport s-a inchis"));
                     return DisconnectReason::ConnectionLost;
                 }
             }
@@ -205,18 +237,19 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn on_disconnected(&mut self, reason: DisconnectReason) {
+    fn on_disconnected(&mut self, reason: DisconnectReason, detail: Option<&str>) {
         let was_confirmed = matches!(self.phase, Phase::SpawnConfirmed | Phase::Online);
         let is_error = !matches!(reason, DisconnectReason::Local);
         if is_error {
-            self.out.event(
-                "ConnectionError",
-                Obj::new()
-                    .str("code", reason.code())
-                    .str("message", reason.text())
-                    .str("phase", &format!("{:?}", self.phase))
-                    .bool("spawnWasConfirmed", was_confirmed),
-            );
+            let mut ev = Obj::new()
+                .str("code", reason.code())
+                .str("message", reason.text())
+                .str("phase", &format!("{:?}", self.phase))
+                .bool("spawnWasConfirmed", was_confirmed);
+            if let Some(d) = detail {
+                ev = ev.str("detail", d);
+            }
+            self.out.event("ConnectionError", ev);
         }
         self.out.event("Disconnected", Obj::new().str("reason", reason.code()).str("message", reason.text()));
     }
@@ -246,6 +279,9 @@ impl<'a> Session<'a> {
                         .str("code", "AuthenticationNotConfirmed")
                         .str("message", "serverul nu a confirmat autentificarea (parola gresita sau flux necunoscut)"),
                 );
+                // Serverul arunca jucatorul dupa ~30 s de login neterminat; deconectam
+                // controlat, ca sa nu apara kick-ul si sa nu ramana sesiunea in aer.
+                let _ = self.peer.cmd.send(Command::Disconnect);
             }
         }
         if self.phase == Phase::SpawnRequested {
@@ -326,6 +362,27 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Trimite text sau comanda slash catre server, exact ca un client real de chat.
+    /// Nu atinge autentificarea si nu modifica starea sesiunii.
+    fn send_chat(&mut self, text: &str) {
+        let text = text.trim();
+        if text.is_empty() || text.len() > 240 { return; }
+        if !matches!(self.phase, Phase::RakConnected | Phase::Joined | Phase::ClassSelected
+            | Phase::SpawnRequested | Phase::SpawnConfirmed | Phase::Online) { return; }
+        let is_command = text.starts_with('/');
+        let mut w = BitStreamWriter::new();
+        if is_command {
+            // ServerCommand citeste un int32 cu lungimea, apoi octetii textului.
+            w.write_u32(text.len() as u32);
+            w.write_bytes(text.as_bytes());
+            self.rpc(RPC_SERVER_COMMAND, w.into_bytes());
+        } else {
+            w.write_str8(text);
+            self.rpc(RPC_CHAT, w.into_bytes());
+        }
+        self.out.event("ChatSent", Obj::new().str("text", text).bool("command", is_command));
+    }
+
     fn request_spawn(&mut self) {
         self.spawn_attempts += 1;
         self.last_spawn_request = Some(Instant::now());
@@ -340,7 +397,7 @@ impl<'a> Session<'a> {
             RakEvent::Connected { body } => self.on_connected(&body),
             RakEvent::Rpc { id, payload } => self.on_rpc(id, &payload),
             RakEvent::Packet { .. } => {}
-            RakEvent::Disconnected(_) => {}
+            RakEvent::Disconnected { .. } => {}
         }
     }
 
@@ -421,13 +478,20 @@ impl<'a> Session<'a> {
             }
             RPC_TOGGLE_SPECTATING => {
                 let on = p.first().copied().unwrap_or(1) != 0;
+                // Unii servere spawneaza prin trecerea 1 -> 0, fara sa trimita RequestSpawn.
+                if self.spectating && !on && self.phase == Phase::ClassSelected {
+                    self.request_spawn();
+                }
+                self.spectating = on;
                 if !on {
                     self.mark_auth_completed("TogglePlayerSpectating(0)");
                 }
             }
             RPC_REQUEST_SPAWN => {
                 let allow = p.first().copied().unwrap_or(0);
-                if self.phase == Phase::SpawnRequested && allow != 0 {
+                // Serverul poate trimite RequestSpawn din proprie initiativa, inainte
+                // ca noi sa fi trimis RPC 129 (faza Joined/ClassSelected).
+                if allow != 0 && matches!(self.phase, Phase::SpawnRequested | Phase::Joined | Phase::ClassSelected) {
                     self.phase = Phase::SpawnConfirmed;
                     self.spawn_confirmed_at = Some(Instant::now());
                     self.rpc(RPC_SPAWN, Vec::new());
@@ -464,8 +528,17 @@ impl<'a> Session<'a> {
                         .str("message", "serverul a respins conexiunea (ex. nume invalid/duplicat, versiune sau validare client)")
                         .int("reason", p.first().copied().unwrap_or(0) as i64),
                 );
+                // Fara aceasta comanda procesul ramaninea in aer, fara Disconnected.
+                let _ = self.peer.cmd.send(Command::Fail(DisconnectReason::Rejected));
             }
-            _ => {}
+            RPC_CLIENT_CHECK => {
+                self.out.event("ClientCheck", Obj::new().int("bytes", p.len() as i64));
+            }
+            other => {
+                if self.unknown_rpcs.insert(other) {
+                    self.out.log("info", &format!("RPC necunoscut de la server: {other} ({} octeti)", p.len()));
+                }
+            }
         }
     }
 
@@ -668,12 +741,23 @@ mod tests {
     }
 
     fn run_scenario(with_dialog: bool) -> (Vec<String>, Arc<Mutex<ServerSeen>>) {
+        run_scenario_bound(with_dialog, None)
+    }
+
+    // Cele trei scenarii folosesc UDP pe localhost si thread-uri de timers; sub
+    // executia paralela a testelor se ciocnesc si disconnect-ul se pierde.
+    static SCENARIO_LOCK: Mutex<()> = Mutex::new(());
+
+    fn run_scenario_bound(with_dialog: bool, bind_ip: Option<Ipv4Addr>) -> (Vec<String>, Arc<Mutex<ServerSeen>>) {
+        let _serial = SCENARIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let stop = Arc::new(Mutex::new(false));
         let (port, seen, h) = mock_server(with_dialog, stop.clone());
         let (out, sink) = Out::capture("t1");
         let cfg = Config {
             session_id: "t1".into(),
             server: SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port),
+            bind_ip,
+            bind_if: None,
             nick: "TestNick".into(),
             password: "parola-secreta".into(),
             server_password: None,
@@ -694,7 +778,16 @@ mod tests {
         });
         let reason = run(&cfg, &out, &rx);
         ctl.join().unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        // Asteptam ca serverul mock sa fi procesat RPC 52 si disconnect-ul, altfel
+        // testul e flaky sub incarcare (thread-urile testelor ruleaza in paralel).
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while Instant::now() < deadline {
+            {
+                let s = seen.lock().unwrap();
+                if s.spawn_rpc && s.disconnect { break; }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         *stop.lock().unwrap() = true;
         h.join().unwrap();
         assert_eq!(reason, DisconnectReason::Local);
@@ -739,5 +832,13 @@ mod tests {
         assert_eq!(s.sync_x, 1958.5, "sync la pozitia data de server");
         assert!(lines.iter().any(|l| l.contains("\"event\":\"PositionUpdate\"") && l.contains("1958.5")));
         assert!(!lines.iter().any(|l| l.contains("parola-secreta")), "parola a ajuns in evenimente");
+    }
+
+    #[test]
+    fn full_flow_when_socket_is_bound_to_an_interface_ip() {
+        // Simuleaza legatura de tunel: socketul e bind-uit la 127.0.0.1 in loc de 0.0.0.0.
+        let (lines, _) = run_scenario_bound(false, Some(Ipv4Addr::LOCALHOST));
+        assert!(lines.iter().any(|l| l.contains("\"event\":\"VpnBinding\"") && l.contains("127.0.0.1")));
+        assert!(lines.iter().any(|l| l.contains("\"event\":\"Online\"")));
     }
 }

@@ -3,12 +3,16 @@ name: build-windows
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+      SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,29 +28,113 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: .NET - teste (masina de stari a sesiunilor)
+      - name: .NET - teste
         run: dotnet test src/SampAccountManager.Tests/SampAccountManager.Tests.csproj -c Release
 
-      - name: .NET - publish WPF (self-contained, un singur exe)
+      - name: .NET - build solutie (include launcherul)
+        run: dotnet build src/SampAccountManager.sln -c Release
+
+      - name: Stabileste versiunea
+        shell: pwsh
+        run: |
+          $v = ""
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $v = $env:GITHUB_REF -replace '^refs/tags/v',''
+          } else {
+            $csproj = Get-Content src\SampAccountManager.WPF\SampAccountManager.WPF.csproj -Raw
+            if ($csproj -match '<Version>([^<]+)</Version>') { $v = $Matches[1] }
+          }
+          if (-not $v) { throw "Nu pot determina versiunea" }
+          "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Versiune: $v"
+
+      - name: Publish WPF
+        shell: pwsh
         run: >
           dotnet publish src/SampAccountManager.WPF/SampAccountManager.WPF.csproj
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=$env:APP_VERSION
           -p:HeadlessExe="${{ github.workspace }}\src\SampHeadlessClient\target\release\samp_headless_client.exe"
-          -o publish
-          
-      - name: Copiaza clientul headless langa aplicatie
-        shell: pwsh
-        run: Copy-Item src/SampHeadlessClient/target/release/samp_headless_client.exe publish/ -Force
+          -o publish-tmp/app
 
-      - name: Verifica ca ambele exe sunt prezente
+      - name: Publish launcher
+        shell: pwsh
+        run: >
+          dotnet publish src/SampAccountManager.Launcher/SampAccountManager.Launcher.csproj
+          -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+          -p:Version=$env:APP_VERSION
+          -o publish-tmp/launcher
+
+      - name: Asambleaza instalarea versionata
         shell: pwsh
         run: |
-          if (-not (Test-Path publish/SampAccountManager.exe)) { throw "lipseste SampAccountManager.exe" }
-          if (-not (Test-Path publish/samp_headless_client.exe)) { throw "lipseste samp_headless_client.exe" }
-          Get-ChildItem publish | Select-Object Name, Length
+          $v = $env:APP_VERSION
+          $appDir = "publish\versions\$v"
+          New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+          Copy-Item publish-tmp\app\SampAccountManager.exe "$appDir\SampAccountManager.App.exe" -Force
+          Copy-Item src\SampHeadlessClient\target\release\samp_headless_client.exe "$appDir\samp_headless_client.exe" -Force
+          Copy-Item src\SampAccountManager.WPF\wintun.dll "$appDir\wintun.dll" -Force
+          Copy-Item publish-tmp\launcher\SampLauncher.exe publish\SampAccountManager.exe -Force
+          Set-Content -Path publish\current.txt -Value $v -NoNewline
+          Write-Host "Continut instalare:"
+          Get-ChildItem publish -Recurse | Select-Object FullName, Length
+
+      - name: Semnare cu certificat (daca e configurat)
+        if: env.SIGNING_CERT_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT_BASE64))
+          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' -ErrorAction SilentlyContinue |
+                 Select-Object -Last 1 -ExpandProperty FullName
+          if (-not $sdk) { throw 'signtool.exe nu a fost gasit in Windows SDK' }
+          $files = @(
+            'publish\SampAccountManager.exe',
+            "publish\versions\$env:APP_VERSION\SampAccountManager.App.exe",
+            "publish\versions\$env:APP_VERSION\samp_headless_client.exe"
+          )
+          foreach ($f in $files) {
+            if (-not (Test-Path $f)) { throw "lipseste $f pentru semnare" }
+            & $sdk sign /f $pfx /p $env:SIGNING_CERT_PASSWORD /fd SHA256 `
+                /tr http://timestamp.digicert.com /td SHA256 $f
+            if ($LASTEXITCODE -ne 0) { throw "Semnarea a esuat pentru $f" }
+          }
+
+      - name: Arhiva + checksums
+        shell: pwsh
+        run: |
+          $v = $env:APP_VERSION
+          $zip = "SampAccountManager-$v-win-x64.zip"
+          Compress-Archive -Path publish\* -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
+          Set-Content -Path checksums.txt -Value "$hash  $zip" -NoNewline
+          Write-Host "SHA256: $hash"
+
+      - name: Verifica fisierele
+        shell: pwsh
+        run: |
+          if (-not (Test-Path publish/SampAccountManager.exe)) { throw "lipseste launcherul" }
+          if (-not (Test-Path publish/current.txt)) { throw "lipseste current.txt" }
+          if (-not (Test-Path "publish/versions/$env:APP_VERSION/SampAccountManager.App.exe")) { throw "lipseste aplicatia" }
+          if (-not (Test-Path "publish/versions/$env:APP_VERSION/samp_headless_client.exe")) { throw "lipseste clientul headless" }
+          if (-not (Test-Path checksums.txt)) { throw "lipseste checksums.txt" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: SampAccountManager-win-x64
-          path: publish/
+          path: |
+            publish/
+            SampAccountManager-*-win-x64.zip
+            checksums.txt
+
+      - name: Publica release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            SampAccountManager-${{ env.APP_VERSION }}-win-x64.zip
+            checksums.txt
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

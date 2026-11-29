@@ -9,15 +9,20 @@ public sealed class SessionManager : IDisposable
     private readonly LogService _logs;
     private readonly SettingsService _settings;
     private readonly AccountRepository _accounts;
+    private readonly VpnProfileRepository _vpnProfiles;
+    private readonly VpnService _vpn;
+    private readonly FinanceService _finance;
     private readonly Dictionary<Guid, SessionController> _sessions = new();
     private readonly object _gate = new();
 
     public event Action<SessionController>? SessionChanged;
     public event Action<SessionController, string>? SessionLog;
 
-    public SessionManager(AppPaths paths, LogService logs, SettingsService settings, AccountRepository accounts)
+    public SessionManager(AppPaths paths, LogService logs, SettingsService settings, AccountRepository accounts,
+        VpnProfileRepository vpnProfiles, VpnService vpn, FinanceService finance)
     {
         _paths = paths; _logs = logs; _settings = settings; _accounts = accounts;
+        _vpnProfiles = vpnProfiles; _vpn = vpn; _finance = finance;
     }
 
     public IReadOnlyList<SessionController> Sessions
@@ -29,9 +34,15 @@ public sealed class SessionManager : IDisposable
     {
         lock (_gate)
         {
-            if (_sessions.TryGetValue(account.Id, out var existing)) return existing;
+            if (_sessions.TryGetValue(account.Id, out var existing))
+            {
+                existing.RefreshAccount(account); // profilul VPN poate fi schimbat intre conectari
+                return existing;
+            }
             var c = new SessionController(account, server, _paths, _logs, () => _settings.Settings,
-                () => _accounts.GetPassword(account));
+                () => _accounts.GetPassword(account), _vpn,
+                id => id == null ? null : _vpnProfiles.Items.FirstOrDefault(p => p.Id == id.Value),
+                _finance);
             c.Changed += s => SessionChanged?.Invoke(s);
             c.LogAdded += (s, l) => SessionLog?.Invoke(s, l);
             _sessions[account.Id] = c;
@@ -40,7 +51,7 @@ public sealed class SessionManager : IDisposable
     }
 
     /// <summary>Conectare. Refuza daca contul (sau acelasi nickname) are deja o sesiune activa.</summary>
-    public string? Connect(Account account, ServerEntry server)
+    public async Task<string?> ConnectAsync(Account account, ServerEntry server)
     {
         lock (_gate)
         {
@@ -50,7 +61,7 @@ public sealed class SessionManager : IDisposable
         }
         var session = GetOrCreate(account, server);
         session.ResetReconnectCounter();
-        var err = session.Start(server);
+        var err = await session.StartAsync(server);
         if (err == null) _accounts.MarkUsed(account);
         return err;
     }
@@ -65,7 +76,7 @@ public sealed class SessionManager : IDisposable
     public async Task<string?> ReconnectAsync(Account account, ServerEntry server)
     {
         await DisconnectAsync(account.Id);
-        return Connect(account, server);
+        return await ConnectAsync(account, server);
     }
 
     public async Task DisconnectAllAsync()

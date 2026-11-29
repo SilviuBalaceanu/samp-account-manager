@@ -1,0 +1,53 @@
+namespace SampAccountManager.Models;
+
+/// <summary>Un payday asa cum l-a raportat serverul (B-Zone: la fiecare ora exacta).</summary>
+public sealed class PaydayRecord
+{
+    public DateTime AtUtc { get; set; }
+    public Guid AccountId { get; set; }
+    public string Nickname { get; set; } = "";
+    public long Salary { get; set; }
+    public long Bonus { get; set; }
+    public long Tax { get; set; }
+    public long Rent { get; set; }
+    public long BalanceBefore { get; set; }
+    public double InterestRate { get; set; }
+    public long Interest { get; set; }
+    public long BalanceAfter { get; set; }
+}
+
+/// <summary>Totaluri pe cont, folosite de pagina Finante.</summary>
+public sealed class AccountFinance
+{
+    public Guid AccountId { get; set; }
+    public string Nickname { get; set; } = "";
+    public int Paydays { get; set; }
+    public long TotalInterest { get; set; }
+    public long TotalSalary { get; set; }
+    public long TotalBonus { get; set; }
+    public long TotalTax { get; set; }
+    public long TotalRent { get; set; }
+    public long LastBalance { get; set; }
+    public DateTime? LastPaydayUtc { get; set; }
+
+    /// <summary>Totaluri pe toata durata de viata. Sunt autoritative: lista Recent e limitata
+    /// la 400 de inregistrari pentru afisare, dar aceste sume nu se pierd la taiere.</summary>
+    public int LifetimePaydays { get; set; }
+    public long LifetimeInterest { get; set; }
+    public long LifetimeSalary { get; set; }
+    public long LifetimeBonus { get; set; }
+    public long LifetimeTax { get; set; }
+    public long LifetimeRent { get; set; }
+}
+
+public sealed class FinanceData
+{
+    public List<AccountFinance> Accounts { get; set; } = new();
+    public List<PaydayRecord> Recent { get; set; } = new();
+    /// <summary>Cheile payday-urilor deja contabilizate in totaluri, dar iesite din Recent.</summary>
+    public HashSet<string> ArchivedKeys { get; set; } = new();
+    /// <summary>Dupa reset nu reimportam logurile, altfel statisticile reapar.</summary>
+    public bool ImportDone { get; set; }
+    /// <summary>O singura reparatie: reimporta din loguri payday-urile taiete de limita veche.</summary>
+    public bool RepairDone { get; set; }
+}

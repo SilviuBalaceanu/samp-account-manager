@@ -20,6 +20,8 @@ public sealed class ShellViewModel : ObservableObject
     public DashboardViewModel Dashboard { get; }
     public AccountsViewModel Accounts { get; }
     public ServersViewModel Servers { get; }
+    public VpnProfilesViewModel Vpn { get; }
+    public FinanceViewModel Finance { get; }
     public SessionsViewModel Sessions { get; }
     public SettingsViewModel Settings { get; }
     public LogsViewModel Logs { get; }
@@ -31,13 +33,16 @@ public sealed class ShellViewModel : ObservableObject
         Dashboard = new DashboardViewModel(this, s);
         Accounts = new AccountsViewModel(this, s);
         Servers = new ServersViewModel(this, s);
-        Sessions = new SessionsViewModel(s);
+        Vpn = new VpnProfilesViewModel(s);
+        Finance = new FinanceViewModel(s);
+        Sessions = new SessionsViewModel(this, s);
         Settings = new SettingsViewModel(this, s);
         Logs = new LogsViewModel(s);
         Nav = new List<NavItem>
         {
             new("Dashboard", Dashboard), new("Accounts", Accounts), new("Servers", Servers),
-            new("Sessions", Sessions), new("Settings", Settings), new("Logs", Logs),
+            new("VPN / PIA", Vpn), new("Sessions", Sessions), new("Finante", Finance),
+            new("Settings", Settings), new("Logs", Logs),
         };
         _selectedNav = Nav[0];
 
@@ -51,7 +56,7 @@ public sealed class ShellViewModel : ObservableObject
         {
             Sessions.OnLog(c, line);
             Logs.Add(c.Nickname, line);
-            if (line.Contains("SPAWN CONFIRMAT") || line.Contains("ONLINE:") || line.Contains("EROARE") || line.Contains("Deconectat"))
+            if (line.Contains("SPAWN CONFIRMAT") || line.Contains("ONLINE:") || line.Contains("EROARE") || line.Contains("Deconectat") || line.Contains("KICK"))
                 s.AddActivity($"{c.Nickname}: {line[11..]}");
         });
         s.AddActivity("Aplicatie pornita");
@@ -62,18 +67,29 @@ public sealed class ShellViewModel : ObservableObject
 
     public bool Ready { get; private set; }
 
-    public NavItem SelectedNav { get => _selectedNav; set { if (Set(ref _selectedNav, value)) OnPropertyChanged(nameof(CurrentPage)); } }
+    public NavItem SelectedNav
+    {
+        get => _selectedNav;
+        set
+        {
+            if (!Set(ref _selectedNav, value)) return;
+            if (ReferenceEquals(value.Page, Finance)) Finance.Refresh();
+            OnPropertyChanged(nameof(CurrentPage));
+        }
+    }
     public ObservableObject CurrentPage => _selectedNav.Page;
 
     /// <summary>Serverul folosit la CONNECT: cel selectat in pagina Servers, altfel cel implicit.</summary>
     public ServerEntry? EffectiveServer => Servers.Selected?.Server ?? Services.Servers.Default;
 
-    public bool HasDirtyData => Services.Accounts.Dirty || Services.Servers.Dirty || Services.Settings.Dirty;
+    public bool HasDirtyData => Services.Accounts.Dirty || Services.Servers.Dirty || Services.VpnProfiles.Dirty || Services.Settings.Dirty;
 
     public void ReloadAll()
     {
         Accounts.Reload();
         Servers.Reload();
+        Services.VpnProfiles.Reload();
+        Vpn.Reload();
         Settings.Reload();
         Dashboard.Refresh();
     }

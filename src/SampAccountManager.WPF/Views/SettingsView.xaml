@@ -27,14 +27,57 @@
                 <CheckBox Content="Reconecteaza daca sesiunea cade neasteptat (nu dupa ban sau respingere)" IsChecked="{Binding ReconnectEnabled}" />
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <StackPanel Margin="0,0,16,0">
-                        <TextBlock Text="Interval (secunde, minim 5)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding ReconnectInterval, UpdateSourceTrigger=LostFocus}" Width="120" />
+                        <TextBlock Text="Interval reconectare (secunde, 1–3600)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox Text="{Binding ReconnectInterval, UpdateSourceTrigger=LostFocus}" Width="120" />
+                            <Button Content="-1 s" Command="{Binding SubReconnectSecondCommand}" Margin="6,0,0,0" Padding="8,0" />
+                            <Button Content="+1 s" Command="{Binding AddReconnectSecondCommand}" Margin="4,0,0,0" Padding="8,0" />
+                        </StackPanel>
+                        <TextBlock Text="Valoarea aleasa se foloseste exact. Sub ~30 s serverul poate respinge numele ca duplicat." Style="{StaticResource Muted}" TextWrapping="Wrap" Width="320" Margin="0,4,0,0" />
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Text="Incercari maxime" Style="{StaticResource Muted}" Margin="0,0,0,4" />
                         <TextBox Text="{Binding MaxReconnectAttempts, UpdateSourceTrigger=LostFocus}" Width="120" />
                     </StackPanel>
                 </StackPanel>
+            </StackPanel></Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
+                <TextBlock Text="Actualizari" Style="{StaticResource H2}" />
+                <TextBlock Margin="0,0,0,4">
+                    <Run Text="Versiune instalata: " /><Run Text="{Binding CurrentVersion, Mode=OneWay}" FontWeight="SemiBold" />
+                    <Run Text="     Ultima verificare: " /><Run Text="{Binding LastUpdateCheckText, Mode=OneWay}" />
+                </TextBlock>
+                <TextBlock Text="Comportament" Style="{StaticResource Muted}" Margin="0,6,0,4" />
+                <ComboBox ItemsSource="{Binding UpdateModes}" SelectedItem="{Binding UpdateMode, Mode=TwoWay}"
+                          Width="260" HorizontalAlignment="Left" />
+                <TextBlock Text="Off = fara verificare; CheckOnly = anunta doar; AutoInstall = descarca, verifica SHA256 si reporneste automat."
+                           Style="{StaticResource Muted}" TextWrapping="Wrap" Width="520" Margin="0,4,0,8" />
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Verifica acum" Command="{Binding CheckUpdateCommand}" />
+                    <Button Content="Instaleaza update-ul" Style="{StaticResource PrimaryButton}" Command="{Binding InstallUpdateCommand}" Margin="8,0,0,0" />
+                </StackPanel>
+                <TextBlock Text="{Binding AvailableVersionText, StringFormat='Update disponibil: {0}'}" FontWeight="SemiBold"
+                           Foreground="#3DD68C" Margin="0,8,0,0" Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
+                <TextBlock Text="{Binding AvailableNotes}" TextWrapping="Wrap" Width="520" Style="{StaticResource Muted}"
+                           Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
+                <TextBlock Text="{Binding UpdateStatus}" Style="{StaticResource Muted}" TextWrapping="Wrap" Width="520" Margin="0,8,0,0" />
+            </StackPanel></Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
+                <TextBlock Text="PIA VPN (abonament standard, fara IP dedicat)" Style="{StaticResource H2}" />
+                <TextBlock Text="Credentialele se folosesc pentru a genera automat tuneluri WireGuard pentru regiunea aleasa per cont. Parola e stocata protejat cu DPAPI." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <TextBlock Text="Username PIA" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                <TextBox Text="{Binding PiaUsername, UpdateSourceTrigger=PropertyChanged}" Width="320" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                <TextBlock Text="Parola PIA (lasa gol ca sa pastrezi parola salvata)" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                <PasswordBox x:Name="PiaPassBox" Width="320" HorizontalAlignment="Left" PasswordChanged="PiaPassBox_PasswordChanged" Margin="0,0,0,8" />
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Salveaza credentiale" Style="{StaticResource PrimaryButton}" Command="{Binding SavePiaCommand}" />
+                    <Button Content="Testeaza autentificarea" Command="{Binding TestPiaCommand}" />
+                    <Button Content="Incarc regiuni" Command="{Binding RefreshPiaCommand}" />
+                </StackPanel>
+                <TextBlock Text="{Binding PiaStatus}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                <TextBlock Text="{Binding PiaRegionCount}" Style="{StaticResource Muted}" Margin="0,2,0,0" />
             </StackPanel></Border>
 
             <Border Style="{StaticResource Card}"><StackPanel>

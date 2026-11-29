@@ -13,7 +13,7 @@ mod transport;
 mod types;
 
 use std::io::BufRead;
-use std::net::{SocketAddrV4, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddrV4, ToSocketAddrs};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -29,6 +29,34 @@ fn session_id_from_args() -> String {
         }
     }
     "unknown".to_string()
+}
+
+/// IP-ul local al interfatei VPN (tunelul WireGuard) prin care trebuie sa iasa trafic.
+/// Socketul UDP va fi legat (bind) de acest IP, nu de 0.0.0.0.
+fn parse_bind_ip(args: &[String]) -> Option<Ipv4Addr> {
+    for i in 0..args.len() {
+        if args[i] == "--bind-ip" {
+            if let Some(v) = args.get(i + 1) {
+                return v.parse::<Ipv4Addr>().ok();
+            }
+        }
+    }
+    None
+}
+
+fn bind_ip_from_args() -> Option<Ipv4Addr> {
+    let a: Vec<String> = std::env::args().collect();
+    parse_bind_ip(&a)
+}
+
+/// Indicele interfatei Windows (Wintun) la care trebuie legat socketul UDP.
+fn parse_bind_if(args: &[String]) -> Option<u32> {
+    for i in 0..args.len() {
+        if args[i] == "--bind-if" {
+            return args.get(i + 1).and_then(|v| v.parse::<u32>().ok());
+        }
+    }
+    None
 }
 
 fn main() {
@@ -88,6 +116,8 @@ fn main() {
                     break client::Config {
                         session_id: sid.clone(),
                         server,
+                        bind_ip: bind_ip_from_args(),
+                        bind_if: parse_bind_if(&std::env::args().collect::<Vec<_>>()),
                         nick,
                         password: get_str(&cmd, "password").unwrap_or("").to_string(),
                         server_password: get_str(&cmd, "serverPassword").filter(|s| !s.is_empty()).map(|s| s.to_string()),
@@ -107,4 +137,26 @@ fn main() {
     };
 
     client::run(&cfg, &out, &rx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn bind_ip_is_parsed_from_argv() {
+        let a = args(&["samp_headless_client", "--session-id", "s1", "--bind-ip", "10.5.0.2"]);
+        assert_eq!(parse_bind_ip(&a), Some(Ipv4Addr::new(10, 5, 0, 2)));
+    }
+
+    #[test]
+    fn bind_ip_is_optional_and_invalid_is_ignored() {
+        assert_eq!(parse_bind_ip(&args(&["samp_headless_client", "--session-id", "s1"])), None);
+        assert_eq!(parse_bind_ip(&args(&["--bind-ip", "not-an-ip"])), None);
+        assert_eq!(parse_bind_ip(&args(&["--bind-ip", "999.1.1.1"])), None);
+    }
 }

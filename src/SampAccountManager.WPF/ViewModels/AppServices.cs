@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 using SampAccountManager.Services;
 using SampAccountManager.WPF.Infrastructure;
 
@@ -11,21 +12,43 @@ public sealed class AppServices
     public SettingsService Settings { get; }
     public AccountRepository Accounts { get; }
     public ServerRepository Servers { get; }
+    public VpnProfileRepository VpnProfiles { get; }
+    public PiaService Pia { get; }
+    public VpnService Vpn { get; }
     public LogService Logs { get; }
     public BackupService Backup { get; }
+    public FinanceService Finance { get; }
     public SessionManager Sessions { get; }
+    public UpdateService Updates { get; }
     public ObservableCollection<string> Activity { get; } = new();
 
-    public AppServices()
+    /// <param name="root">Folderul de instalare, trimis de launcher. Null = build portabil/dezvoltare.</param>
+    public AppServices(string? root = null)
     {
-        Paths = new AppPaths();
+        Paths = new AppPaths(root);
         Settings = new SettingsService(Paths);
         var protector = new DpapiPasswordProtector();
         Accounts = new AccountRepository(Paths, Settings, protector);
         Servers = new ServerRepository(Paths, Settings);
+        VpnProfiles = new VpnProfileRepository(Paths, Settings, protector);
+        Pia = new PiaService(Settings, protector);
+        Vpn = new VpnService(Paths, Pia);
         Logs = new LogService(Settings);
         Backup = new BackupService(Paths);
-        Sessions = new SessionManager(Paths, Logs, Settings, Accounts);
+        Finance = new FinanceService(Paths, Settings);
+        Finance.EnsureAccounts(Accounts.Items);
+        Sessions = new SessionManager(Paths, Logs, Settings, Accounts, VpnProfiles, Vpn, Finance);
+        Updates = new UpdateService(Paths, Settings, AddActivity,
+            Assembly.GetExecutingAssembly().GetName().Version?.ToString());
+        var removed = Updates.CleanupOldVersions();
+        if (removed.Count > 0) AddActivity("Versiuni vechi sterse: " + string.Join(", ", removed));
+    }
+
+    public void Dispose()
+    {
+        Sessions.Dispose();
+        Vpn.Dispose();
+        Finance.Save();
     }
 
     public void AddActivity(string text)

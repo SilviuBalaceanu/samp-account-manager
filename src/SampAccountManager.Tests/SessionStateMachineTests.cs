@@ -73,6 +73,50 @@ public class SessionStateMachineTests
     }
 
     [Fact]
+    public void Explicit_rejection_is_recorded_for_reconnect_policy()
+    {
+        var m = Started();
+        m.Apply(Ev("Connected"));
+        m.Apply(Ev("ConnectionError", "{\"code\":\"ConnectionRejected\",\"message\":\"respins\",\"reason\":0,\"phase\":\"Connected\"}"));
+        Assert.Equal("ConnectionRejected", m.LastErrorCode);
+        Assert.True(m.WasRejected);
+        Assert.Equal(SessionState.Error, m.State);
+
+        // evenimentele din stare terminala sunt ignorate, deci motivul respingerii ramane
+        m.Apply(Ev("Disconnected", "{\"reason\":\"ClosedByServer\"}"));
+        Assert.True(m.WasRejected);
+
+        // o sesiune noua porneste curat
+        m.BeginStart();
+        Assert.Null(m.LastErrorCode);
+        Assert.False(m.WasRejected);
+    }
+
+    [Fact]
+    public void Name_in_use_is_transient_not_an_explicit_rejection()
+    {
+        var m = Started();
+        m.Apply(Ev("Connected"));
+        m.Apply(Ev("ConnectionError", "{\"code\":\"ConnectionRejected\",\"message\":\"respins\",\"reason\":2}"));
+        Assert.True(m.NameInUse);
+        Assert.False(m.WasRejected); // trebuie sa permita reconectarea la intervalul ales
+        Assert.Equal(SessionState.Error, m.State);
+
+        m.BeginStart();
+        Assert.False(m.NameInUse);
+    }
+
+    [Fact]
+    public void Timeout_does_not_mark_explicit_rejection()
+    {
+        var m = Started();
+        m.Apply(Ev("Connected"));
+        m.Apply(Ev("ConnectionError", "{\"code\":\"Timeout\",\"message\":\"expirare\",\"phase\":\"Online\",\"spawnWasConfirmed\":true}"));
+        Assert.Equal("Timeout", m.LastErrorCode);
+        Assert.False(m.WasRejected);
+    }
+
+    [Fact]
     public void Authentication_not_confirmed_is_a_warning_not_a_success()
     {
         var m = Started();
@@ -81,6 +125,7 @@ public class SessionStateMachineTests
         m.Apply(Ev("ConnectionError", "{\"code\":\"AuthenticationNotConfirmed\",\"message\":\"nu\"}"));
         Assert.Equal(SessionState.Authenticating, m.State);
         Assert.Equal("nu", m.LastWarning);
+        Assert.True(m.WasRejected); // nu reincercam orb dupa parola gresita/flux necunoscut
     }
 
     [Fact]

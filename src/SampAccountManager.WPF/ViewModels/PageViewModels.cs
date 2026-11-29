@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SampAccountManager.Models;
@@ -67,7 +68,7 @@ public sealed class AccountsViewModel : ObservableObject
     public void Reload()
     {
         Rows.Clear();
-        foreach (var a in _s.Accounts.Items.OrderBy(a => a.Nickname, StringComparer.OrdinalIgnoreCase)) Rows.Add(new AccountRow(a));
+        foreach (var a in _s.Accounts.Items.OrderBy(a => a.Nickname, StringComparer.OrdinalIgnoreCase)) Rows.Add(new AccountRow(a, _s));
         var last = _s.Settings.Settings.LastSelectedAccountId;
         Selected = Rows.FirstOrDefault(r => r.Account.Id == last) ?? Rows.FirstOrDefault();
     }
@@ -81,10 +82,12 @@ public sealed class AccountsViewModel : ObservableObject
     private void Add()
     {
         var dlg = new AccountDialog(null, (nick, pass, id) =>
-            _s.Accounts.Validate(nick, id) ?? (pass.Length == 0 ? "Parola este obligatorie la adaugare." : null));
+            _s.Accounts.Validate(nick, id) ?? (pass.Length == 0 ? "Parola este obligatorie la adaugare." : null),
+            _s.VpnProfiles.Items);
         if (dlg.ShowDialog() != true) return;
-        var acc = _s.Accounts.Add(dlg.Nickname, dlg.Password, dlg.Notes);
-        var row = new AccountRow(acc);
+        var acc = _s.Accounts.Add(dlg.Nickname, dlg.Password, dlg.Notes, dlg.VpnProfileId);
+        _s.Finance.EnsureAccounts(_s.Accounts.Items);
+        var row = new AccountRow(acc, _s);
         Rows.Add(row);
         Selected = row;
         _s.AddActivity($"Cont adaugat: {acc.Nickname}");
@@ -95,9 +98,10 @@ public sealed class AccountsViewModel : ObservableObject
     {
         if (Selected == null) return;
         var acc = Selected.Account;
-        var dlg = new AccountDialog(acc, (nick, _, id) => _s.Accounts.Validate(nick, id));
+        var dlg = new AccountDialog(acc, (nick, _, id) => _s.Accounts.Validate(nick, id), _s.VpnProfiles.Items);
         if (dlg.ShowDialog() != true) return;
-        _s.Accounts.Update(acc, dlg.Nickname, dlg.Password, dlg.Notes);
+        _s.Accounts.Update(acc, dlg.Nickname, dlg.Password, dlg.Notes, dlg.VpnProfileId);
+        _s.Finance.EnsureAccounts(_s.Accounts.Items);
         Selected.Refresh();
         View.Refresh();
         _s.AddActivity($"Cont modificat: {acc.Nickname}");
@@ -120,12 +124,12 @@ public sealed class AccountsViewModel : ObservableObject
         _shell.Dashboard.Refresh();
     }
 
-    private void Connect()
+    private async void Connect()
     {
         if (Selected == null) return;
         var server = _shell.EffectiveServer;
         if (server == null) { MessageBox.Show("Nu exista niciun server configurat.", "Conectare"); return; }
-        var err = _s.Sessions.Connect(Selected.Account, server);
+        var err = await _s.Sessions.ConnectAsync(Selected.Account, server);
         if (err != null) MessageBox.Show(err, "Conectare", MessageBoxButton.OK, MessageBoxImage.Warning);
         else
         {
@@ -262,22 +266,91 @@ public sealed class ServersViewModel : ObservableObject
 // ------------------------------------------------------------------ Sessions
 public sealed class SessionsViewModel : ObservableObject
 {
+    private readonly ShellViewModel _shell;
     private readonly AppServices _s;
     private SessionRow? _selected;
     private readonly DispatcherTimer _timer;
+    private bool _bulkRunning;
+    private string _bulkStatus = "";
 
     public ObservableCollection<SessionRow> Rows { get; } = new();
 
-    public SessionsViewModel(AppServices s)
+    public SessionsViewModel(ShellViewModel shell, AppServices s)
     {
+        _shell = shell;
         _s = s;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => { foreach (var r in Rows) r.Tick(); };
         _timer.Start();
         DisconnectAllCommand = new RelayCommand(async () => await _s.Sessions.DisconnectAllAsync());
+        ConnectAllCommand = new RelayCommand(async () => await BulkAsync(false), () => !_bulkRunning);
+        ReconnectAllCommand = new RelayCommand(async () => await BulkAsync(true), () => !_bulkRunning);
     }
 
     public ICommand DisconnectAllCommand { get; }
+    public ICommand ConnectAllCommand { get; }
+    public ICommand ReconnectAllCommand { get; }
+    public string BulkStatus { get => _bulkStatus; private set => Set(ref _bulkStatus, value); }
+
+    /// <summary>Conectare/reconectare in serie, cu pauza intre conturi, ca sa nu se
+    /// ridice toate tunelurile si procesele headless in acelasi timp.</summary>
+    private async Task BulkAsync(bool reconnect)
+    {
+        if (_bulkRunning) return;
+        var server = _shell.EffectiveServer;
+        if (server == null)
+        {
+            MessageBox.Show("Nu exista niciun server configurat.", "Conectare in masa", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var accounts = _s.Accounts.Items.OrderBy(a => a.Nickname, StringComparer.OrdinalIgnoreCase).ToList();
+        if (accounts.Count == 0) return;
+
+        _bulkRunning = true;
+        ((RelayCommand)ConnectAllCommand).Raise();
+        ((RelayCommand)ReconnectAllCommand).Raise();
+        var label = reconnect ? "RECONNECT ALL" : "CONNECT ALL";
+        try
+        {
+            for (var i = 0; i < accounts.Count; i++)
+            {
+                var a = accounts[i];
+                BulkStatus = $"{label}: {i + 1}/{accounts.Count} - {a.Nickname}";
+                string? err;
+                try
+                {
+                    var active = _s.Sessions.Sessions.Any(x => x.AccountId == a.Id && x.Machine.IsActive);
+                    if (!reconnect && active)
+                    {
+                        _s.AddActivity($"{label}: {a.Nickname} deja activ");
+                        err = null;
+                    }
+                    else
+                    {
+                        err = reconnect
+                            ? await _s.Sessions.ReconnectAsync(a, server)
+                            : await _s.Sessions.ConnectAsync(a, server);
+                        _s.AddActivity(err == null
+                            ? $"{label}: {a.Nickname} -> {server.Name}"
+                            : $"{label}: {a.Nickname} EROARE: {err}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    err = ex.Message;
+                    _s.AddActivity($"{label}: {a.Nickname} EROARE: {ex.Message}");
+                }
+                if (i + 1 < accounts.Count) await Task.Delay(TimeSpan.FromSeconds(5));
+            }
+            BulkStatus = $"{label}: terminat ({accounts.Count} conturi)";
+        }
+        finally
+        {
+            _bulkRunning = false;
+            ((RelayCommand)ConnectAllCommand).Raise();
+            ((RelayCommand)ReconnectAllCommand).Raise();
+        }
+    }
 
     public SessionRow? Selected { get => _selected; set => Set(ref _selected, value); }
 
@@ -377,6 +450,10 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly ShellViewModel _shell;
     private readonly AppServices _s;
     private string _status = "";
+    private UpdateInfo? _availableUpdate;
+    private string _updateStatus = "Verificare la pornire...";
+    private bool _updateBusy;
+    private DispatcherTimer? _updateTimer;
 
     public SettingsViewModel(ShellViewModel shell, AppServices s)
     {
@@ -386,6 +463,14 @@ public sealed class SettingsViewModel : ObservableObject
         RestoreCommand = new RelayCommand(Restore);
         SaveNowCommand = new RelayCommand(SaveNow);
         ResetLogFolderCommand = new RelayCommand(() => { _s.Settings.Settings.LogFolder = null; _s.Settings.Touch(); OnPropertyChanged(nameof(LogFolder)); });
+        SavePiaCommand = new RelayCommand(SavePia);
+        TestPiaCommand = new RelayCommand(() => _ = TestPiaAsync());
+        RefreshPiaCommand = new RelayCommand(() => _ = RefreshPiaAsync());
+        AddReconnectSecondCommand = new RelayCommand(() => ReconnectInterval = ReconnectInterval + 1);
+        SubReconnectSecondCommand = new RelayCommand(() => ReconnectInterval = ReconnectInterval - 1);
+        CheckUpdateCommand = new RelayCommand(() => _ = CheckUpdateAsync(false), () => !_updateBusy);
+        InstallUpdateCommand = new RelayCommand(() => _ = InstallUpdateAsync(), () => _availableUpdate != null && !_updateBusy);
+        StartUpdateChecks();
     }
 
     public ICommand BrowseLogsCommand { get; }
@@ -393,8 +478,128 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand RestoreCommand { get; }
     public ICommand SaveNowCommand { get; }
     public ICommand ResetLogFolderCommand { get; }
+    public ICommand SavePiaCommand { get; }
+    public ICommand TestPiaCommand { get; }
+    public ICommand RefreshPiaCommand { get; }
+    public ICommand AddReconnectSecondCommand { get; }
+    public ICommand SubReconnectSecondCommand { get; }
+    public ICommand CheckUpdateCommand { get; }
+    public ICommand InstallUpdateCommand { get; }
 
     private AppSettings M => _s.Settings.Settings;
+
+    // --------------------------------------------------------------- update
+    public string CurrentVersion => _s.Updates.CurrentVersionText;
+    public string UpdateStatus { get => _updateStatus; set => Set(ref _updateStatus, value); }
+    public bool UpdateInstalled => _s.Updates.IsInstalled;
+    public bool UpdateAvailable => _availableUpdate != null;
+    public string AvailableVersionText => _availableUpdate == null ? "-" : _availableUpdate.Tag;
+    public string AvailableNotes => _availableUpdate?.Notes ?? "";
+    public string LastUpdateCheckText => M.LastUpdateCheckUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "niciodata";
+
+    public Array UpdateModes => Enum.GetValues<UpdateMode>();
+
+    public UpdateMode UpdateMode
+    {
+        get => M.UpdateMode;
+        set { if (M.UpdateMode == value) return; M.UpdateMode = value; _s.Settings.Touch(); OnPropertyChanged(); }
+    }
+
+    private void RaiseUpdateCommands()
+    {
+        ((RelayCommand)CheckUpdateCommand).Raise();
+        ((RelayCommand)InstallUpdateCommand).Raise();
+    }
+
+    private void StartUpdateChecks()
+    {
+        if (!_s.Updates.IsInstalled)
+        {
+            UpdateStatus = "Build portabil: update-ul automat e disponibil doar in instalare.";
+            return;
+        }
+        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
+        _updateTimer.Tick += (_, _) => _ = CheckUpdateAsync(true);
+        _updateTimer.Start();
+        // Prima verificare la 10 s dupa pornire, ca sa nu intarzie interfata.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10));
+            UiThread.Post(() => _ = CheckUpdateAsync(true));
+        });
+    }
+
+    private async Task CheckUpdateAsync(bool quiet)
+    {
+        if (_updateBusy || !_s.Updates.IsInstalled) return;
+        _updateBusy = true;
+        var autoInstall = false;
+        RaiseUpdateCommands();
+        if (!quiet) UpdateStatus = "Verificare GitHub Releases...";
+        try
+        {
+            var info = await _s.Updates.CheckAsync();
+            if (info == null)
+            {
+                if (!quiet) UpdateStatus = "Nu am putut citi release-ul de pe GitHub.";
+                return;
+            }
+            if (!UpdateService.IsNewer(info.Version, ParseCurrent()))
+            {
+                _availableUpdate = null;
+                if (!quiet) UpdateStatus = "Aplicatia e la zi (" + CurrentVersion + ").";
+                return;
+            }
+            _availableUpdate = info;
+            UpdateStatus = "Update disponibil: " + info.Tag;
+            _s.AddActivity("Update disponibil: " + info.Tag);
+            // Nu intrerupem sesiuni active pentru un update automat; utilizatorul
+            // va instala dupa ce deconecteaza conturile.
+            autoInstall = M.UpdateMode == UpdateMode.AutoInstall &&
+                          !_s.Sessions.Sessions.Any(x => x.Machine.IsActive);
+        }
+        catch (Exception ex)
+        {
+            if (!quiet) UpdateStatus = "Eroare la verificare: " + ex.Message;
+        }
+        finally
+        {
+            _updateBusy = false;
+            RaiseUpdateCommands();
+            OnPropertyChanged(nameof(UpdateAvailable));
+            OnPropertyChanged(nameof(AvailableVersionText));
+            OnPropertyChanged(nameof(AvailableNotes));
+            OnPropertyChanged(nameof(LastUpdateCheckText));
+            if (autoInstall) _ = InstallUpdateAsync();
+        }
+    }
+
+    private Version ParseCurrent()
+    {
+        UpdateService.TryParseVersion(CurrentVersion, out var v);
+        return v;
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (_availableUpdate == null || _updateBusy) return;
+        _updateBusy = true;
+        RaiseUpdateCommands();
+        try
+        {
+            UpdateStatus = "Descarcare update...";
+            var err = await _s.Updates.DownloadAndStageAsync(_availableUpdate,
+                p => UiThread.Post(() => UpdateStatus = p));
+            if (err != null) { UpdateStatus = err; return; }
+
+            _s.Updates.Apply(_availableUpdate);
+            UpdateStatus = "Update instalat. Se reporneste aplicatia...";
+            _s.Updates.RestartApplication();
+            UiThread.Post(() => Application.Current?.Shutdown());
+        }
+        catch (Exception ex) { UpdateStatus = "Eroare la instalare: " + ex.Message; }
+        finally { _updateBusy = false; RaiseUpdateCommands(); }
+    }
 
     public bool AutoStart
     {
@@ -441,7 +646,7 @@ public sealed class SettingsViewModel : ObservableObject
     public int ReconnectInterval
     {
         get => M.ReconnectIntervalSeconds;
-        set { M.ReconnectIntervalSeconds = Math.Clamp(value, 5, 3600); _s.Settings.Touch(); OnPropertyChanged(); }
+        set { M.ReconnectIntervalSeconds = Math.Clamp(value, 1, 3600); _s.Settings.Touch(); OnPropertyChanged(); }
     }
     public int MaxReconnectAttempts
     {
@@ -449,12 +654,56 @@ public sealed class SettingsViewModel : ObservableObject
         set { M.MaxReconnectAttempts = Math.Clamp(value, 0, 20); _s.Settings.Touch(); OnPropertyChanged(); }
     }
 
+
     public string Status { get => _status; set => Set(ref _status, value); }
+
+    // --------------------------------------------------------------- PIA standard
+    public string PiaUsername
+    {
+        get => M.PiaUsername;
+        set { if (M.PiaUsername == value) return; M.PiaUsername = value; _s.Settings.Touch(); OnPropertyChanged(); }
+    }
+    public string PiaPassword { get; set; } = "";
+    public string PiaStatus { get => _piaStatus; set => Set(ref _piaStatus, value); }
+    private string _piaStatus = "";
+    public string PiaRegionCount => _s.Pia.Regions.Count == 0 ? "regiuni incarcate: 0" : $"regiuni incarcate: {_s.Pia.Regions.Count}";
+
+    private void SavePia()
+    {
+        if (string.IsNullOrWhiteSpace(PiaUsername)) { PiaStatus = "Username-ul PIA este obligatoriu."; return; }
+        if (!_s.Pia.HasCredentials && string.IsNullOrEmpty(PiaPassword)) { PiaStatus = "Introdu parola PIA."; return; }
+        _s.Pia.ConfigureCredentials(PiaUsername, PiaPassword);
+        PiaPassword = "";
+        PiaStatus = "Credentiale PIA salvate (parola protejata DPAPI).";
+        OnPropertyChanged(nameof(PiaRegionCount));
+    }
+
+    private async Task TestPiaAsync()
+    {
+        PiaStatus = "Verificare...";
+        var err = await _s.Pia.TestCredentialsAsync();
+        PiaStatus = err ?? "Autentificare PIA reusita.";
+        OnPropertyChanged(nameof(PiaRegionCount));
+    }
+
+    private async Task RefreshPiaAsync()
+    {
+        PiaStatus = "Incarc regiunile PIA...";
+        try
+        {
+            var regions = await _s.Pia.GetRegionsAsync(force: true);
+            PiaStatus = $"Regiuni PIA: {regions.Count}.";
+            _ = _shell.Vpn.RefreshPiaRegionsAsync();
+        }
+        catch (Exception ex) { PiaStatus = "Eroare la incarcarea regiunilor: " + ex.Message; }
+        OnPropertyChanged(nameof(PiaRegionCount));
+    }
 
     public void Reload()
     {
         foreach (var n in new[] { nameof(AutoStart), nameof(AutoSave), nameof(ManualSaveVisible), nameof(LogFolder), nameof(DefaultServer),
-                     nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts) })
+                     nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts), nameof(PiaUsername), nameof(PiaRegionCount),
+                     nameof(CurrentVersion), nameof(UpdateMode), nameof(UpdateStatus), nameof(UpdateInstalled), nameof(LastUpdateCheckText) })
             OnPropertyChanged(n);
     }
 
@@ -510,5 +759,66 @@ public sealed class SettingsViewModel : ObservableObject
             _s.AddActivity("Backup restaurat");
         }
         catch (Exception ex) { Status = "Restaurare esuata: " + ex.Message; }
+    }
+}
+
+// ------------------------------------------------------------------ Finante
+public sealed class FinanceRow : ObservableObject
+{
+    public AccountFinance Data { get; }
+    public FinanceRow(AccountFinance d) => Data = d;
+    public string Nickname => Data.Nickname;
+    public string Paydays => Data.Paydays.ToString();
+    public string Interest => Data.TotalInterest.ToString("N0");
+    public string Salary => Data.TotalSalary.ToString("N0");
+    public string Bonus => Data.TotalBonus.ToString("N0");
+    public string Balance => Data.LastBalance.ToString("N0");
+    public string LastPayday => Data.LastPaydayUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "-";
+    public string Rate => Data.Paydays > 0 ? (Data.TotalInterest / (double)Math.Max(1, Data.LastBalance)).ToString("P2") : "-";
+    public Brush InterestBrush => Data.TotalInterest > 0
+        ? (Application.Current?.FindResource("GoodBrush") as Brush ?? Brushes.LightGreen)
+        : (Application.Current?.FindResource("MutedBrush") as Brush ?? Brushes.Gray);
+}
+
+public sealed class FinanceViewModel : ObservableObject
+{
+    private readonly AppServices _s;
+    public ObservableCollection<FinanceRow> Rows { get; } = new();
+    public ObservableCollection<string> Recent { get; } = new();
+    public ICommand RefreshCommand { get; }
+    public ICommand ResetCommand { get; }
+
+    public FinanceViewModel(AppServices s)
+    {
+        _s = s;
+        RefreshCommand = new RelayCommand(Refresh);
+        ResetCommand = new RelayCommand(() =>
+        {
+            if (MessageBox.Show("Stergi toate statisticile financiare? Logurile ramân neatinsa.", "Reset statistica",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _s.Finance.Reset();
+            Refresh();
+        });
+        _s.Finance.Changed += () => UiThread.Post(Refresh);
+        Refresh();
+    }
+
+    public string TotalInterest => "Dobanda totala: " + Rows.Sum(r => r.Data.TotalInterest).ToString("N0") + "$";
+    public string Info => "Payday-urile se citesc automat din mesajele serverului (B-Zone: la fiecare ora) si din logurile existente.";
+
+    public void Refresh()
+    {
+        _s.Finance.EnsureAccounts(_s.Accounts.Items);
+        var recent = _s.Finance.Recent;
+        Rows.Clear();
+        // Ascundem doar inregistrarile orfane (fara cont asociat si fara payday-uri),
+        // nu un anumit nickname hardcodat: orice cont real trebuie sa apara in lista.
+        foreach (var a in _s.Finance.Accounts.Where(a => a.AccountId != Guid.Empty ||
+                 recent.Any(r => r.Nickname.Equals(a.Nickname, StringComparison.OrdinalIgnoreCase))))
+            Rows.Add(new FinanceRow(a));
+        Recent.Clear();
+        foreach (var r in recent.Take(80))
+            Recent.Add($"{r.AtUtc.ToLocalTime():dd.MM.yyyy HH:mm}  {r.Nickname,-16} dobanda {r.Interest,8:N0}$  plata {r.Salary,6:N0}$  sold {r.BalanceAfter,12:N0}$");
+        OnPropertyChanged(nameof(TotalInterest));
     }
 }

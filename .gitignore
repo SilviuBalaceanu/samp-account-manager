@@ -2,6 +2,7 @@ target/
 bin/
 obj/
 publish/
+setup/
 *.user
 .vs/
 data/*.json

@@ -44,6 +44,12 @@ const MAX_RTO: Duration = Duration::from_millis(3000);
 
 /// Sliding window (in message numbers) used to bound dedup bookkeeping and reject ancient ids.
 const DEDUP_WINDOW: u32 = 4096;
+
+/// Distanta modulara pe 16 biti (RakNet face wrap la 0xFFFF). Comparatiile absolute
+/// cu u32 transforma sesiunea intr-un zombie dupa 65536 de mesaje.
+fn seq_delta(a: u32, b: u32) -> i16 {
+    (a as u16).wrapping_sub(b as u16) as i16
+}
 /// How far ahead of the next expected ordered index we are willing to buffer before dropping.
 const ORDER_WINDOW: u32 = 4096;
 
@@ -481,7 +487,9 @@ impl ReliabilityLayer {
             let is_single = r.read_bit()?;
             let min = r.read_u16()? as u32;
             let max = if is_single { min } else { r.read_u16()? as u32 };
-            if max < min || max - min > MAX_DATAGRAM_PAYLOAD as u32 {
+            // Intervalele ACK pe 16 biti pot acoperi pana la 65535; limita de 1400
+            // arunca datagramul intreg (inclusiv datele utile) si duce la resend infinit.
+            if max < min || max > 0xFFFF {
                 return Err(crate::types::ProtoError::Malformed("datagram"));
             }
             for mn in min..=max {
@@ -504,13 +512,14 @@ impl ReliabilityLayer {
             return;
         }
         self.received_messages.insert(pkt.message_number);
-        self.highest_received = Some(
-            self.highest_received
-                .map_or(pkt.message_number, |h| h.max(pkt.message_number)),
-        );
+        self.highest_received = Some(match self.highest_received {
+            None => pkt.message_number,
+            Some(h) if seq_delta(pkt.message_number, h) > 0 => pkt.message_number,
+            Some(h) => h,
+        });
         if let Some(h) = self.highest_received {
-            let floor = h.saturating_sub(DEDUP_WINDOW);
-            self.received_messages = self.received_messages.split_off(&floor);
+            let limit = -(DEDUP_WINDOW as i16);
+            self.received_messages.retain(|&mn| seq_delta(mn, h) >= limit);
         }
 
         if let Some(s) = pkt.split {
@@ -612,7 +621,7 @@ impl ReliabilityLayer {
             return true;
         }
         if let Some(h) = self.highest_received {
-            if u64::from(mn) + u64::from(DEDUP_WINDOW) < u64::from(h) {
+            if seq_delta(mn, h) < -(DEDUP_WINDOW as i16) {
                 return true;
             }
         }

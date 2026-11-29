@@ -10,6 +10,10 @@ public sealed class AppPaths
     public string AccountsFile => Path.Combine(DataDir, "accounts.json");
     public string ServersFile => Path.Combine(DataDir, "servers.json");
     public string SettingsFile => Path.Combine(DataDir, "settings.json");
+    public string VpnProfilesFile => Path.Combine(DataDir, "vpn-profiles.json");
+    public string FinanceFile => Path.Combine(DataDir, "finance.json");
+    /// <summary>Configurile WireGuard temporare, scrise doar cat timp tunelul e activ.</summary>
+    public string WireGuardDir => Path.Combine(Root, "wireguard");
 
     public AppPaths(string? root = null)
     {
@@ -17,6 +21,7 @@ public sealed class AppPaths
         Directory.CreateDirectory(DataDir);
         Directory.CreateDirectory(BackupsDir);
         Directory.CreateDirectory(DefaultLogsDir);
+        Directory.CreateDirectory(WireGuardDir);
     }
 
     private static string ChooseRoot()

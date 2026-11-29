@@ -3,6 +3,13 @@ using SampAccountManager.Models;
 
 namespace SampAccountManager.WPF.Views;
 
+/// <summary>Optiunea "Fara VPN" (Id null) sau un profil WireGuard existent.</summary>
+public sealed class VpnOption
+{
+    public Guid? Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
 public partial class AccountDialog : Window
 {
     private readonly Func<string, string, Guid?, string?> _validate;
@@ -12,11 +19,17 @@ public partial class AccountDialog : Window
     /// <summary>La editare, gol = parola ramane neschimbata.</summary>
     public string Password => PassBox.Password;
     public string Notes => NotesBox.Text.Trim();
+    public Guid? VpnProfileId => (VpnCombo.SelectedItem as VpnOption)?.Id;
 
-    public AccountDialog(Account? existing, Func<string, string, Guid?, string?> validate)
+    public AccountDialog(Account? existing, Func<string, string, Guid?, string?> validate, IEnumerable<VpnProfile> vpnProfiles)
     {
         InitializeComponent();
         _validate = validate;
+        var options = new List<VpnOption> { new() { Id = null, Name = "Fara VPN (iesire directa)" } };
+        options.AddRange(vpnProfiles.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(p => new VpnOption { Id = p.Id, Name = $"{p.Name}  [{p.PublicIp}]" }));
+        VpnCombo.ItemsSource = options;
+        VpnCombo.SelectedItem = options.FirstOrDefault(o => o.Id == existing?.VpnProfileId) ?? options[0];
         _id = existing?.Id;
         Owner = Application.Current.MainWindow;
         if (existing == null)

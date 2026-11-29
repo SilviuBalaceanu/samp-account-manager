@@ -9,11 +9,13 @@
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><v:DashboardView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:AccountsViewModel}"><v:AccountsView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:ServersViewModel}"><v:ServersView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:VpnProfilesViewModel}"><v:VpnProfilesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SessionsViewModel}"><v:SessionsView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:FinanceViewModel}"><v:FinanceView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LogsViewModel}"><v:LogsView /></DataTemplate>
     </Window.Resources>
-    <Grid>
+    <Grid Background="{StaticResource BgBrush}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="210" />
             <ColumnDefinition Width="*" />
@@ -31,6 +33,6 @@
             </DockPanel>
         </Border>
 
-        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" Margin="28,24,28,20" />
+        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" Margin="28,24,28,20" Background="Transparent" />
     </Grid>
 </Window>

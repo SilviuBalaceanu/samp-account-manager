@@ -1,0 +1,242 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using SampAccountManager.Core;
+using SampAccountManager.Models;
+
+namespace SampAccountManager.Services;
+
+/// <summary>
+/// Integrare cu abonamentul PIA standard (fara IP dedicat): token de autentificare,
+/// lista de regiuni si generare configuratie WireGuard per sesiune, folosind API-ul
+/// public PIA (acelasi protocol ca scriptul oficial pia-foss/manual-connections).
+/// </summary>
+public sealed class PiaService
+{
+    private const string MetaBase = "https://www.privateinternetaccess.com/api/client/v2";
+    private const string ServerListUrl = "https://serverlist.piaservers.net/vpninfo/servers/v6";
+    private const int WireGuardPort = 1337;
+
+    private readonly SettingsService _settings;
+    private readonly IPasswordProtector _protector;
+    private readonly HttpClient _meta = new();
+    private readonly object _gate = new();
+    private string? _token;
+    private DateTime _tokenExpiresUtc;
+    private List<PiaRegion> _regions = new();
+
+    public PiaService(SettingsService settings, IPasswordProtector protector)
+    {
+        _settings = settings;
+        _protector = protector;
+    }
+
+    public bool HasCredentials => !string.IsNullOrWhiteSpace(_settings.Settings.PiaUsername) &&
+                                  !string.IsNullOrWhiteSpace(_settings.Settings.ProtectedPiaPassword);
+
+    /// <summary>Copie pentru cititori: lista interna e inlocuita la refresh, nu trebuie enumerata concurrent.</summary>
+    public IReadOnlyList<PiaRegion> Regions { get { lock (_gate) return _regions.ToList(); } }
+    public bool IsAuthenticated => _token != null && DateTime.UtcNow < _tokenExpiresUtc;
+
+    /// <summary>Parola goala = pastreaza parola deja salvata.</summary>
+    public void ConfigureCredentials(string username, string? password)
+    {
+        _settings.Settings.PiaUsername = username.Trim();
+        if (!string.IsNullOrEmpty(password))
+            _settings.Settings.ProtectedPiaPassword = _protector.Protect(password);
+        _settings.Touch();
+        lock (_gate) { _token = null; _regions = new List<PiaRegion>(); }
+    }
+
+    public async Task<string?> TestCredentialsAsync()
+    {
+        try { await GetTokenAsync(force: true); return null; }
+        catch (Exception ex) { return "Autentificare PIA esuata: " + ex.Message; }
+    }
+
+    private async Task<string> GetTokenAsync(bool force = false)
+    {
+        lock (_gate)
+        {
+            if (!force && _token != null && DateTime.UtcNow < _tokenExpiresUtc) return _token;
+        }
+        var s = _settings.Settings;
+        if (string.IsNullOrWhiteSpace(s.PiaUsername) || string.IsNullOrWhiteSpace(s.ProtectedPiaPassword))
+            throw new InvalidOperationException("Introdu username-ul si parola PIA in pagina Settings.");
+        var password = _protector.Unprotect(s.ProtectedPiaPassword);
+
+        using var content = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("username", s.PiaUsername),
+            new KeyValuePair<string, string>("password", password),
+        });
+        using var response = await _meta.PostAsync(MetaBase + "/token", content);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"PIA a refuzat autentificarea ({(int)response.StatusCode}): {Trim(body)}");
+        using var json = JsonDocument.Parse(body);
+        var token = json.RootElement.TryGetProperty("token", out var t) ? t.GetString() : null;
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException("PIA nu a returnat token de autentificare: " + Trim(body));
+
+        lock (_gate)
+        {
+            _token = token;
+            _tokenExpiresUtc = DateTime.UtcNow.AddHours(23); // scriptul oficial considera 24h
+        }
+        return token;
+    }
+
+    public async Task<List<PiaRegion>> GetRegionsAsync(bool force = false)
+    {
+        lock (_gate)
+        {
+            if (!force && _regions.Count > 0) return _regions.ToList();
+        }
+        var body = await _meta.GetStringAsync(ServerListUrl);
+        // Endpointul PIA trimite JSON-ul pe prima linie, urmat de continut auxiliar;
+        // scriptul oficial foloseste `head -1` din acelasi motiv.
+        var firstLine = body.Split('\n')[0].Trim();
+        using var json = JsonDocument.Parse(firstLine);
+        var list = new List<PiaRegion>();
+        if (!json.RootElement.TryGetProperty("regions", out var regions)) return list;
+        foreach (var r in regions.EnumerateArray())
+        {
+            // PIA schimba uneori schema raspunsului: o regiune poate lipsi cu "servers"
+            // sau cu "wg" ( KeyNotFoundException -> nici o regiune incarcata, toate
+            // profilurile VPN eșuează la conectare). Saram peste intrarile incomplete.
+            if (r.ValueKind != JsonValueKind.Object) continue;
+            if (!r.TryGetProperty("servers", out var servers) || servers.ValueKind != JsonValueKind.Object) continue;
+            if (!servers.TryGetProperty("wg", out var wg) || wg.ValueKind != JsonValueKind.Array || wg.GetArrayLength() == 0) continue;
+            var server = wg[0];
+            if (server.ValueKind != JsonValueKind.Object) continue;
+            list.Add(new PiaRegion
+            {
+                Id = r.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+                Name = r.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "",
+                Geo = r.TryGetProperty("geo", out var geo) && geo.ValueKind == JsonValueKind.True,
+                ServerIp = server.TryGetProperty("ip", out var ip) ? ip.GetString() ?? "" : "",
+                ServerHostname = server.TryGetProperty("cn", out var cn) ? cn.GetString() ?? "" : "",
+            });
+        }
+        list = list.Where(x => x.Id.Length > 0 && WireGuardConfigParser.IsIpv4(x.ServerIp) && x.ServerHostname.Length > 0)
+                   .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        lock (_gate) _regions = list;
+        return list;
+    }
+
+    /// <summary>
+    /// Genereaza o configuratie WireGuard proaspata pentru regiunea aleasa: chei X25519
+    /// noi, inregistrare la serverul PIA prin /addKey si configul .conf rezultat.
+    /// </summary>
+    public async Task<string> GenerateConfigAsync(PiaRegion region)
+    {
+        if (!WireGuardConfigParser.IsIpv4(region.ServerIp) || string.IsNullOrWhiteSpace(region.ServerHostname))
+            throw new InvalidOperationException($"Regiunea {region.Name} nu are server WireGuard valid.");
+        var token = await GetTokenAsync();
+        var (privateKey, publicKey) = X25519.GenerateKeyPair();
+
+        using var handler = new SocketsHttpHandler { ConnectCallback = (ctx, ct) => ConnectToServerAsync(region.ServerIp, ct) };
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, _, _) => ValidatePiaCertificate(cert, region.ServerHostname);
+        using var http = new HttpClient(handler);
+        string body = "";
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            // La 401/403 tokenul expirase brusc; la 502 PIA e in mentenanta. O singura
+            // reincercare cu token proaspat e suficienta si nu blocheaza conectarea.
+            var currentToken = attempt == 0 ? token : await GetTokenAsync(force: true);
+            var url = $"https://{region.ServerHostname}:{WireGuardPort}/addKey?pt={Uri.EscapeDataString(currentToken)}&pubkey={Uri.EscapeDataString(publicKey)}";
+            using var response = await http.GetAsync(url);
+            body = await response.Content.ReadAsStringAsync();
+            if (response.IsSuccessStatusCode) break;
+            var code = (int)response.StatusCode;
+            if (attempt == 0 && (code is 401 or 403 || code >= 500))
+            {
+                await Task.Delay(code >= 500 ? 500 : 100);
+                continue;
+            }
+            throw new InvalidOperationException($"PIA WireGuard a refuzat cheia ({code}): {Trim(body)}");
+        }
+
+        using var json = JsonDocument.Parse(body);
+        var root = json.RootElement;
+        if (!root.TryGetProperty("status", out var st) || st.GetString() != "OK")
+            throw new InvalidOperationException("PIA WireGuard /addKey: " + Trim(body));
+
+        var peerIp = GetString(root, "peer_ip");
+        var serverKey = GetString(root, "server_key");
+        var port = root.TryGetProperty("server_port", out var p) ? p.GetInt32() : WireGuardPort;
+        var dns = "";
+        if (root.TryGetProperty("dns_servers", out var dnsList) && dnsList.GetArrayLength() > 0)
+            dns = dnsList[0].GetString() ?? "";
+
+        return BuildConfig(privateKey, peerIp, serverKey, region.ServerIp, port, dns);
+    }
+
+    /// <summary>Construieste textul .conf. Separat de retea ca sa poata fi testat unitar.</summary>
+    public static string BuildConfig(string privateKey, string peerIp, string serverKey, string endpointIp, int port, string dns)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("[Interface]");
+        sb.AppendLine("Address = " + peerIp);
+        sb.AppendLine("PrivateKey = " + privateKey);
+        if (!string.IsNullOrWhiteSpace(dns)) sb.AppendLine("DNS = " + dns);
+        sb.AppendLine("[Peer]");
+        sb.AppendLine("PublicKey = " + serverKey);
+        sb.AppendLine("Endpoint = " + endpointIp + ":" + port);
+        sb.AppendLine("AllowedIPs = 0.0.0.0/0");
+        sb.AppendLine("PersistentKeepalive = 25");
+        return sb.ToString();
+    }
+
+    private static async ValueTask<Stream> ConnectToServerAsync(string serverIp, CancellationToken ct)
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(serverIp, WireGuardPort, ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    private static bool ValidatePiaCertificate(X509Certificate? cert, string hostname)
+    {
+        if (cert == null) return false;
+        try
+        {
+            using var leaf = new X509Certificate2(cert.GetRawCertData());
+            var assembly = Assembly.GetExecutingAssembly();
+            using var stream = assembly.GetManifestResourceStream("SampAccountManager.Services.pia-ca.rsa.4096.crt");
+            if (stream == null) return false;
+            using var reader = new StreamReader(stream);
+            using var ca = X509Certificate2.CreateFromPem(reader.ReadToEnd());
+
+            using var chain = new X509Chain();
+            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            chain.ChainPolicy.CustomTrustStore.Add(ca);
+            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            if (!chain.Build(leaf)) return false;
+            var cn = leaf.GetNameInfo(X509NameType.DnsName, false);
+            return string.Equals(cn, hostname, StringComparison.OrdinalIgnoreCase) ||
+                   (leaf.SubjectName.Name?.Contains(hostname, StringComparison.OrdinalIgnoreCase) ?? false);
+        }
+        catch { return false; }
+    }
+
+    private static string GetString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private static string Trim(string s)
+    {
+        s = s.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return s.Length > 250 ? s[..250] + "..." : s;
+    }
+}

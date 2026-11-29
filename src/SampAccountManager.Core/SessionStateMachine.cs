@@ -10,6 +10,12 @@ public sealed class SessionStateMachine
 {
     public SessionState State { get; private set; } = SessionState.Offline;
     public string? LastError { get; private set; }
+    /// <summary>Codul ultimului eveniment de eroare (ex. ConnectionRejected, Timeout).</summary>
+    public string? LastErrorCode { get; private set; }
+    /// <summary>Serverul a respins definitiv: ban, parola gresita etc. Nu are sens sa reincercam orb.</summary>
+    public bool WasRejected { get; private set; }
+    /// <summary>reason=2 la ConnectionRejected = numele inca tinut de server dupa o cadere; e temporar, se reincearca.</summary>
+    public bool NameInUse { get; private set; }
     public string? LastWarning { get; private set; }
     public string? ServerHostName { get; private set; }
     public int? PlayerId { get; private set; }
@@ -21,6 +27,12 @@ public sealed class SessionStateMachine
     public DateTime? ConnectedAtUtc { get; private set; }
     public string? DisconnectReason { get; private set; }
 
+    /// <summary>ID-ul SA-MP confirmat de server (/stats), mai fiabil decat cel din handshake.</summary>
+    public void SetPlayerId(int id)
+    {
+        if (id > 0 && id <= ushort.MaxValue) PlayerId = id;
+    }
+
     public bool IsActive => State is SessionState.Connecting or SessionState.Connected or SessionState.Authenticating
         or SessionState.WaitingForSpawn or SessionState.SpawnConfirmed or SessionState.Online or SessionState.Disconnecting;
 
@@ -30,7 +42,7 @@ public sealed class SessionStateMachine
     public void BeginStart()
     {
         State = SessionState.Connecting;
-        LastError = null; LastWarning = null; ServerHostName = null; PlayerId = null;
+        LastError = null; LastErrorCode = null; WasRejected = false; NameInUse = false; LastWarning = null; ServerHostName = null; PlayerId = null;
         X = Y = Z = null; PositionSource = null; ConnectedAtUtc = null; DisconnectReason = null;
     }
 
@@ -110,6 +122,18 @@ public sealed class SessionStateMachine
             {
                 var code = e.GetString("code");
                 var msg = e.GetString("message") ?? code ?? "eroare necunoscuta";
+                LastErrorCode = code;
+                var rejectReason = (int?)e.GetDouble("reason");
+                if ((code is "ConnectionRejected" or "Rejected") && rejectReason == 2)
+                {
+                    // Numele e inca ocupat pe server la ~5 s dupa o cadere: se reincearca
+                    // la intervalul ales, nu e o respingere definitiva.
+                    NameInUse = true;
+                    LastWarning = msg;
+                }
+                else if (code is "ConnectionRejected" or "Rejected" or "Banned" or "InvalidPassword" or "ServerFull"
+                    or "AuthenticationNotConfirmed")
+                    WasRejected = true;
                 if (code == "AuthenticationNotConfirmed")
                 {
                     LastWarning = msg; // nu inchide sesiunea, dar nu permite sa para reusita

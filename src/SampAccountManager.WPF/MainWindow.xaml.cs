@@ -12,7 +12,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var services = new AppServices();
+        var services = new AppServices(App.InstallRoot);
         _vm = new ShellViewModel(services);
         DataContext = _vm;
     }
@@ -27,15 +27,22 @@ public partial class MainWindow : Window
             if (r == MessageBoxResult.Cancel) { e.Cancel = true; return; }
             if (r == MessageBoxResult.Yes)
             {
-                _vm.Services.Settings.Save(); _vm.Services.Accounts.Save(); _vm.Services.Servers.Save();
+                try { _vm.Services.Settings.Save(); _vm.Services.Accounts.Save(); _vm.Services.Servers.Save(); }
+                catch (Exception ex) { MessageBox.Show("Salvarea a esuat: " + ex.Message, "Inchidere", MessageBoxButton.OK, MessageBoxImage.Warning); }
             }
         }
         // oprim curat toate sesiunile: niciun proces headless nu trebuie sa ramana in fundal
         e.Cancel = true;
         _closing = true;
         IsEnabled = false;
-        try { await _vm.Services.Sessions.DisconnectAllAsync(); } catch { }
-        _vm.Services.Sessions.Dispose();
-        Close();
+        try
+        {
+            var all = _vm.Services.Sessions.DisconnectAllAsync();
+            await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(6)));
+        }
+        catch { }
+        try { _vm.Services.Sessions.Dispose(); } catch { }
+        try { Close(); }
+        catch (InvalidOperationException) { /* fereastra deja in curs de inchidere */ }
     }
 }

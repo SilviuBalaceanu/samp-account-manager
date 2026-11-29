@@ -62,19 +62,20 @@ public sealed class AccountRepository
         return null;
     }
 
-    public Account Add(string nickname, string password, string notes)
+    public Account Add(string nickname, string password, string notes, Guid? vpnProfileId = null)
     {
-        var a = new Account { Nickname = nickname.Trim(), ProtectedPassword = _protector.Protect(password), Notes = notes };
+        var a = new Account { Nickname = nickname.Trim(), ProtectedPassword = _protector.Protect(password), Notes = notes, VpnProfileId = vpnProfileId };
         Items.Add(a);
         Persist();
         return a;
     }
 
     /// <summary>Parola goala la editare = pastreaza parola existenta.</summary>
-    public void Update(Account account, string nickname, string? newPassword, string notes)
+    public void Update(Account account, string nickname, string? newPassword, string notes, Guid? vpnProfileId = null)
     {
         account.Nickname = nickname.Trim();
         account.Notes = notes;
+        account.VpnProfileId = vpnProfileId;
         if (!string.IsNullOrEmpty(newPassword)) account.ProtectedPassword = _protector.Protect(newPassword);
         Persist();
     }
@@ -199,6 +200,105 @@ public sealed class ServerRepository
     {
         Items = JsonFileStore.Load(_paths.ServersFile, () => new List<ServerEntry>());
         EnsureDefault();
+        Dirty = false;
+    }
+}
+
+/// <summary>Profiluri WireGuard (IP-uri dedicate PIA). Configul e pastrat protejat cu DPAPI pe disk.</summary>
+public sealed class VpnProfileRepository
+{
+    private readonly AppPaths _paths;
+    private readonly SettingsService _settings;
+    private readonly IPasswordProtector _protector;
+    public List<VpnProfile> Items { get; private set; }
+    public bool Dirty { get; private set; }
+
+    public VpnProfileRepository(AppPaths paths, SettingsService settings, IPasswordProtector protector)
+    {
+        _paths = paths; _settings = settings; _protector = protector;
+        Items = JsonFileStore.Load(paths.VpnProfilesFile, () => new List<VpnProfile>());
+        foreach (var p in Items)
+        {
+            if (string.IsNullOrEmpty(p.ProtectedConfig)) continue; // profil PIA: configul se genereaza la conectare
+            try { p.ConfigText = _protector.Unprotect(p.ProtectedConfig); }
+            catch (Exception) { p.ConfigText = ""; } // profil din alt cont Windows: configul nu se poate decripta
+        }
+    }
+
+    public string? Validate(string name, string config, Guid? editingId)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "Numele profilului VPN este obligatoriu.";
+        if (Items.Any(p => p.Id != editingId && p.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return "Exista deja un profil VPN cu acest nume.";
+        if (!string.IsNullOrWhiteSpace(config) && !WireGuardConfigParser.TryParse(config, out _, out var error)) return error;
+        return null;
+    }
+
+    /// <summary>Profil generat automat dintr-o regiune PIA (fara IP dedicat).</summary>
+    public VpnProfile AddPia(PiaRegion region)
+    {
+        var name = "PIA - " + region.Display;
+        var existing = Items.FirstOrDefault(p => p.PiaRegionId == region.Id);
+        if (existing != null) return existing;
+        var p = new VpnProfile
+        {
+            Name = name,
+            PiaRegionId = region.Id,
+            PiaRegionName = region.Name,
+            PublicIp = "partajat PIA",
+        };
+        Items.Add(p);
+        Persist();
+        return p;
+    }
+
+    public VpnProfile Add(string name, string publicIp, string config)
+    {
+        var p = new VpnProfile { Name = name.Trim(), PublicIp = publicIp.Trim(), ConfigText = config.Trim() };
+        p.ProtectedConfig = _protector.Protect(p.ConfigText);
+        Items.Add(p);
+        Persist();
+        return p;
+    }
+
+    public void Update(VpnProfile profile, string name, string publicIp, string config)
+    {
+        profile.Name = name.Trim();
+        profile.PublicIp = publicIp.Trim();
+        profile.ConfigText = config.Trim();
+        profile.ProtectedConfig = _protector.Protect(profile.ConfigText);
+        Persist();
+    }
+
+    public void Remove(VpnProfile profile)
+    {
+        Items.Remove(profile);
+        Persist();
+    }
+
+    public string GetConfig(VpnProfile profile) => profile.ConfigText;
+
+    public void Persist()
+    {
+        Dirty = true;
+        if (_settings.Settings.AutoSave) Save();
+    }
+
+    public void Save()
+    {
+        JsonFileStore.Save(_paths.VpnProfilesFile, Items);
+        Dirty = false;
+    }
+
+    public void Reload()
+    {
+        Items = JsonFileStore.Load(_paths.VpnProfilesFile, () => new List<VpnProfile>());
+        foreach (var p in Items)
+        {
+            if (string.IsNullOrEmpty(p.ProtectedConfig)) continue;
+            try { p.ConfigText = _protector.Unprotect(p.ProtectedConfig); }
+            catch (Exception) { p.ConfigText = ""; }
+        }
         Dirty = false;
     }
 }

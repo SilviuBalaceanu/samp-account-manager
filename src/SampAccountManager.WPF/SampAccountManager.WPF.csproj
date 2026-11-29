@@ -21,4 +21,7 @@
   <ItemGroup Condition="Exists('$(HeadlessExe)')">
     <Content Include="$(HeadlessExe)" Link="samp_headless_client.exe" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)wintun.dll')">
+    <Content Include="$(MSBuildThisFileDirectory)wintun.dll" Link="wintun.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

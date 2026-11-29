@@ -18,7 +18,8 @@ public sealed class HeadlessClientProcess : IDisposable
     public event Action<string>? InvalidLine;
     public event Action? Exited;
 
-    public HeadlessClientProcess(string exePath, string sessionId)
+    /// <param name="bindIp">IP-ul local al interfatei WireGuard. Null = iesire directa.</param>
+    public HeadlessClientProcess(string exePath, string sessionId, string? bindIp = null, uint bindIf = 0)
     {
         SessionId = sessionId;
         var psi = new ProcessStartInfo(exePath)
@@ -35,15 +36,33 @@ public sealed class HeadlessClientProcess : IDisposable
         };
         psi.ArgumentList.Add("--session-id");
         psi.ArgumentList.Add(sessionId);
+        if (!string.IsNullOrWhiteSpace(bindIp))
+        {
+            psi.ArgumentList.Add("--bind-ip");
+            psi.ArgumentList.Add(bindIp);
+        }
+        if (bindIf != 0)
+        {
+            psi.ArgumentList.Add("--bind-if");
+            psi.ArgumentList.Add(bindIf.ToString());
+        }
         _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         _process.OutputDataReceived += (_, e) =>
         {
             if (e.Data == null) return;
-            if (HeadlessEventParser.TryParse(e.Data, out var ev) && ev != null) EventReceived?.Invoke(ev);
-            else InvalidLine?.Invoke(e.Data);
+            try
+            {
+                if (HeadlessEventParser.TryParse(e.Data, out var ev) && ev != null) EventReceived?.Invoke(ev);
+                else InvalidLine?.Invoke(e.Data);
+            }
+            catch (Exception ex) { InvalidLine?.Invoke("eroare la procesarea evenimentului: " + ex.Message); }
         };
         _process.ErrorDataReceived += (_, e) => { /* stderr nefolosit; consumat ca sa nu blocheze procesul */ };
-        _process.Exited += (_, _) => Exited?.Invoke();
+        _process.Exited += (_, _) =>
+        {
+            // Un subscriber care arunca pe threadpool ar termina procesul (Dispatcher-ul WPF nu il prinde).
+            try { Exited?.Invoke(); } catch { }
+        };
     }
 
     public int? ProcessId { get; private set; }
@@ -80,6 +99,9 @@ public sealed class HeadlessClientProcess : IDisposable
         Send(new Dictionary<string, object> { ["cmd"] = "connect", ["host"] = host, ["port"] = port, ["nick"] = nick, ["password"] = password });
 
     public void SendDisconnect() => Send(new Dictionary<string, object> { ["cmd"] = "disconnect" });
+
+    /// <summary>Text de chat sau comanda slash, trimisa catre serverul SA-MP.</summary>
+    public void SendChat(string text) => Send(new Dictionary<string, object> { ["cmd"] = "chat", ["text"] = text });
 
     /// <summary>Opreste procesul: cere deconectare, asteapta, apoi forteaza daca e nevoie (fara procese ramase).</summary>
     public async Task StopAsync(TimeSpan graceful)

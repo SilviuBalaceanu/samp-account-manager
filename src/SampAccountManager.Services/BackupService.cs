@@ -13,7 +13,7 @@ public sealed class BackupService
         var path = targetZip ?? Path.Combine(_paths.BackupsDir, $"backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
         if (File.Exists(path)) File.Delete(path);
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
-        foreach (var f in new[] { _paths.AccountsFile, _paths.ServersFile, _paths.SettingsFile })
+        foreach (var f in new[] { _paths.AccountsFile, _paths.ServersFile, _paths.SettingsFile, _paths.VpnProfilesFile })
             if (File.Exists(f)) zip.CreateEntryFromFile(f, Path.GetFileName(f));
         return path;
     }
@@ -23,14 +23,14 @@ public sealed class BackupService
     {
         using (var zip = ZipFile.OpenRead(zipPath))
         {
-            var allowed = new[] { "accounts.json", "servers.json", "settings.json" };
+            var allowed = new[] { "accounts.json", "servers.json", "settings.json", "vpn-profiles.json" };
             if (!zip.Entries.Any(e => allowed.Contains(e.Name))) throw new InvalidDataException("Arhiva nu contine fisiere de date valide.");
         }
         CreateBackup(Path.Combine(_paths.BackupsDir, $"pre-restore-{DateTime.Now:yyyyMMdd-HHmmss}.zip"));
         using var z = ZipFile.OpenRead(zipPath);
         foreach (var e in z.Entries)
         {
-            if (e.Name is not ("accounts.json" or "servers.json" or "settings.json")) continue; // evitam path traversal
+            if (e.Name is not ("accounts.json" or "servers.json" or "settings.json" or "vpn-profiles.json")) continue; // evitam path traversal
             e.ExtractToFile(Path.Combine(_paths.DataDir, e.Name), overwrite: true);
         }
     }
