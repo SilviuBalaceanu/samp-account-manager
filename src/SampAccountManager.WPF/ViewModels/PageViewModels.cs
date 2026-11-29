@@ -654,6 +654,17 @@ public sealed class SettingsViewModel : ObservableObject
         set { M.MaxReconnectAttempts = Math.Clamp(value, 0, 20); _s.Settings.Touch(); OnPropertyChanged(); }
     }
 
+    public bool SignalWatchEnabled
+    {
+        get => M.SignalWatchEnabled;
+        set { if (M.SignalWatchEnabled == value) return; M.SignalWatchEnabled = value; _s.Settings.Touch(); OnPropertyChanged(); }
+    }
+    public int SignalTimeoutSeconds
+    {
+        get => M.SignalTimeoutSeconds;
+        set { M.SignalTimeoutSeconds = Math.Clamp(value, 15, 300); _s.Settings.Touch(); OnPropertyChanged(); }
+    }
+
 
     public string Status { get => _status; set => Set(ref _status, value); }
 
@@ -702,7 +713,8 @@ public sealed class SettingsViewModel : ObservableObject
     public void Reload()
     {
         foreach (var n in new[] { nameof(AutoStart), nameof(AutoSave), nameof(ManualSaveVisible), nameof(LogFolder), nameof(DefaultServer),
-                     nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts), nameof(PiaUsername), nameof(PiaRegionCount),
+                     nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts),
+                     nameof(SignalWatchEnabled), nameof(SignalTimeoutSeconds), nameof(PiaUsername), nameof(PiaRegionCount),
                      nameof(CurrentVersion), nameof(UpdateMode), nameof(UpdateStatus), nameof(UpdateInstalled), nameof(LastUpdateCheckText) })
             OnPropertyChanged(n);
     }

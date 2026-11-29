@@ -53,6 +53,8 @@ pub enum RakEvent {
     Connected { body: Vec<u8> },
     Rpc { id: u8, payload: Vec<u8> },
     Packet { data: Vec<u8> },
+    /// Mesaj real (nu doar ACK) primit de la server: folosit ca heartbeat.
+    Activity,
     /// `detail` contine eroarea socketului sau contextul local, ca sa se vada in log de ce s-a oprit sesiunea.
     Disconnected { reason: DisconnectReason, detail: Option<String> },
 }
@@ -382,7 +384,10 @@ impl Task {
             Err(_) => return,
         };
         self.last_recv = now;
-        if !delivered.is_empty() { self.last_message = now; }
+        if !delivered.is_empty() {
+            self.last_message = now;
+            self.emit(RakEvent::Activity);
+        }
         for m in delivered {
             self.handle_message(m);
             if self.stop {

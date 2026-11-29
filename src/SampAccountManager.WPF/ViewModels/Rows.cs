@@ -129,6 +129,9 @@ public sealed class SessionRow : ObservableObject
     public string GoldText => Controller.Gold is { } g ? $"Gold: {g:N0}" : "Gold: -";
     public string ServerAckText => Controller.LastServerAckUtc is { } a
         ? "Confirmat de server la " + a.ToLocalTime().ToString("HH:mm") : "Fara confirmare /stats";
+    public string LastSignalText => Controller.LastServerSignalUtc is { } s
+        ? $"Ultimul semnal server: {(int)(DateTime.UtcNow - s).TotalSeconds} s in urma"
+        : "Ultimul semnal server: -";
     public bool CanSendChat => Controller.Machine.IsActive;
     public bool CanConnect => !Controller.Machine.IsActive;
     public bool CanDisconnect => Controller.Machine.IsActive && State != SessionState.Disconnecting;
@@ -171,7 +174,7 @@ public sealed class SessionRow : ObservableObject
     {
         foreach (var n in new[] { nameof(ServerText), nameof(VpnText), nameof(State), nameof(StateLabel), nameof(CanConnect), nameof(CanDisconnect),
                      nameof(ConnectedFor), nameof(PositionText), nameof(ServerNameText), nameof(Note),
-                     nameof(PlayerIdText), nameof(GoldText), nameof(ServerAckText), nameof(CanSendChat) })
+                     nameof(PlayerIdText), nameof(GoldText), nameof(ServerAckText), nameof(LastSignalText), nameof(CanSendChat) })
             OnPropertyChanged(n);
         ((RelayCommand)ConnectCommand).Raise();
         ((RelayCommand)DisconnectCommand).Raise();

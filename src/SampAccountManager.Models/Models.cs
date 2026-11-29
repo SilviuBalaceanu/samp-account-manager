@@ -83,6 +83,11 @@ public sealed class AppSettings
     public int ReconnectIntervalSeconds { get; set; } = 30;
     public int MaxReconnectAttempts { get; set; } = 3;
 
+    /// <summary>Verifica periodic daca serverul trimite mesaje reale si reconecteaza daca semnalul lipseste.</summary>
+    public bool SignalWatchEnabled { get; set; } = true;
+    /// <summary>Secunde fara niciun mesaj de la server inainte de reconectare (15..300).</summary>
+    public int SignalTimeoutSeconds { get; set; } = 60;
+
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public UpdateMode UpdateMode { get; set; } = UpdateMode.CheckOnly;
     public DateTime? LastUpdateCheckUtc { get; set; }

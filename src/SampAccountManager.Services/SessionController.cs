@@ -38,6 +38,10 @@ public sealed class SessionController : IDisposable
     public long? Gold { get; private set; }
     /// <summary>Ultimul raspuns /stats primit de la server (dovada ca serverul vede contul).</summary>
     public DateTime? LastServerAckUtc { get; private set; }
+    /// <summary>Ultimul mesaj real primit de la server (heartbeat, inclusiv RPC-uri de status).</summary>
+    public DateTime? LastServerSignalUtc { get; private set; }
+    private DateTime _lastSignalCheckUtc;
+    private DateTime _lastSignalWarnUtc;
     private bool _goldRequested;
     private bool _goldPending;
     private int _lastPaydayNudge = -1;
@@ -157,7 +161,9 @@ public sealed class SessionController : IDisposable
             _userStop = false;
             SessionId = Guid.NewGuid().ToString("N");
             Machine.BeginStart();
-            Gold = null; LastServerAckUtc = null; _statsRequestedAt = null; _clientCheckAt = null;
+            Gold = null; LastServerAckUtc = null; LastServerSignalUtc = null; _statsRequestedAt = null; _clientCheckAt = null;
+            _lastSignalCheckUtc = DateTime.UtcNow;
+            _lastSignalWarnUtc = DateTime.MinValue;
             _goldRequested = false; _goldPending = false; _lastPaydayNudge = -1; _idConfirmedFromStats = false;
             ReconnectInfo = null;
             Log($"Pornire sesiune catre {server.Name} ({server.Host}:{server.Port}) ca {Nickname}");
@@ -229,6 +235,12 @@ public sealed class SessionController : IDisposable
         lock (_gate)
         {
             if (e.SessionId != SessionId) return; // evenimente doar pentru sesiunea curenta
+            // Heartbeat-ul real vine de la clientul Rust (orice mesaj primit de la server).
+            // Evenimentele serverului actualizeaza si ele marca, ca sa nu depindem doar de RPC-uri.
+            if (e.Event is "ServerActivity" or "Connected" or "Joined" or "ServerMessage"
+                or "ClientCheck" or "PositionUpdate" or "SpawnConfirmed")
+                LastServerSignalUtc = DateTime.UtcNow;
+            if (e.Event == "ServerActivity") return; // heartbeat-ul nu se logheaza la fiecare 5 s
             Machine.Apply(e);
             // O sesiune care a ajuns Online e "proaspata": bugetul de reconectare
             // consumat de incercarile anterioare nu trebuie sa se mai aplice.
@@ -372,6 +384,28 @@ public sealed class SessionController : IDisposable
         if (!Machine.IsActive) return;
 
         var now = DateTime.Now;
+        var settings = _settings();
+
+        // Heartbeat: la fiecare 10 s verificam daca serverul a trimis vreun mesaj real.
+        // Daca lipseste de mai mult de SignalTimeoutSeconds, reconectam (daca setarea e activa).
+        if (settings.SignalWatchEnabled &&
+            Machine.State is SessionState.SpawnConfirmed or SessionState.Online &&
+            now - _lastSignalCheckUtc >= TimeSpan.FromSeconds(10))
+        {
+            _lastSignalCheckUtc = now;
+            var timeout = TimeSpan.FromSeconds(Math.Clamp(settings.SignalTimeoutSeconds, 15, 300));
+            var last = LastServerSignalUtc ?? Machine.ConnectedAtUtc;
+            if (last != null && DateTime.UtcNow - last.Value > timeout &&
+                DateTime.UtcNow - _lastSignalWarnUtc > TimeSpan.FromMinutes(1))
+            {
+                _lastSignalWarnUtc = DateTime.UtcNow;
+                var quiet = (int)(DateTime.UtcNow - last.Value).TotalSeconds;
+                Log($"Fara semnal de la server de {quiet} s (limita {timeout.TotalSeconds} s).");
+                if (settings.ReconnectEnabled) ReconnectFromWatchdog();
+                else Log("Reconectarea automata e oprita in Settings; se logheaza doar avertismentul.");
+            }
+        }
+
         if (now.Minute < 55) return;
         var key = (now.Year * 10000 + now.Month * 100 + now.Day) * 100 + now.Hour;
         if (_lastPaydayNudge == key) return;
@@ -414,6 +448,17 @@ public sealed class SessionController : IDisposable
         });
     }
 
+    /// <summary>Reconectare controlata cand serverul a incetat sa trimita mesaje reale.</summary>
+    private void ReconnectFromWatchdog()
+    {
+        _ = Task.Run(async () =>
+        {
+            Log("Reconectare automata: semnalul serverului a disparut.");
+            await StopAsync();
+            await StartAsync(Server);
+        });
+    }
+
     private static bool TryParseGold(string text, out long value)
     {
         value = 0;
@@ -448,6 +493,7 @@ public sealed class SessionController : IDisposable
         "Log" => $"[{e.GetString("level")}] {e.GetString("message")}",
         "ChatSent" => "CHAT: " + e.GetString("text"),
         "ClientCheck" => $"ClientCheck de la server ({e.GetDouble("bytes")?.ToString("0") ?? "?"} octeti)",
+        "ServerActivity" => "Semnal de la server (heartbeat)",
         "ConnectionError" => DescribeConnectionError(e),
         "Disconnected" => $"Deconectat: {e.GetString("message") ?? e.GetString("reason")}",
         _ => "Eveniment: " + e.Event,

@@ -151,6 +151,8 @@ struct Session<'a> {
     sync_announced: bool,
     /// RPC-uri necunoscute, logate o singura data (diagnostic: ex. verificari client).
     unknown_rpcs: HashSet<u8>,
+    /// Ultimul heartbeat ServerActivity trimis catre WPF (cel mult unul la 5 s).
+    last_activity_emit: Option<Instant>,
 }
 
 /// Ruleaza sesiunea pana la deconectare. Returneaza motivul final.
@@ -194,6 +196,7 @@ pub fn run(cfg: &Config, out: &Out, stdin_rx: &Receiver<crate::json::Object>) ->
         last_sync: None,
         sync_announced: false,
         unknown_rpcs: HashSet::new(),
+        last_activity_emit: None,
     };
     let reason = s.main_loop(stdin_rx);
     s.peer.join();
@@ -397,7 +400,17 @@ impl<'a> Session<'a> {
             RakEvent::Connected { body } => self.on_connected(&body),
             RakEvent::Rpc { id, payload } => self.on_rpc(id, &payload),
             RakEvent::Packet { .. } => {}
+            RakEvent::Activity => self.report_activity(),
             RakEvent::Disconnected { .. } => {}
+        }
+    }
+
+    /// Heartbeat catre WPF: un eveniment la 5 s, nu la fiecare pachet.
+    fn report_activity(&mut self) {
+        let now = Instant::now();
+        if self.last_activity_emit.map_or(true, |t| now.duration_since(t) >= Duration::from_secs(5)) {
+            self.last_activity_emit = Some(now);
+            self.out.event("ServerActivity", Obj::new().str("note", "mesaj real primit de la server"));
         }
     }
 
@@ -802,7 +815,7 @@ mod tests {
             .iter()
             .filter_map(|l| l.split("\"event\":\"").nth(1).and_then(|r| r.split('"').next()).map(|s| s.to_string()))
             .collect();
-        for e in ["Connecting", "Connected", "Joined", "SpawnRequested", "SpawnConfirmed", "Online", "Disconnected"] {
+        for e in ["Connecting", "Connected", "Joined", "SpawnRequested", "SpawnConfirmed", "Online", "ServerActivity", "Disconnected"] {
             assert!(ev.iter().any(|x| x == e), "lipseste {e}: {ev:?}");
         }
         assert!(ev.iter().position(|x| x == "SpawnConfirmed") < ev.iter().position(|x| x == "Online"));

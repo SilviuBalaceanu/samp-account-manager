@@ -36,6 +36,7 @@
                                 <TextBlock Text="{Binding GoldText}" Style="{StaticResource Muted}" FontSize="12" />
                             </StackPanel>
                             <TextBlock Text="{Binding ServerAckText}" Style="{StaticResource Muted}" FontSize="11" />
+                            <TextBlock Text="{Binding LastSignalText}" Style="{StaticResource Muted}" FontSize="11" />
                             <TextBlock Text="{Binding ConnectedFor}" Style="{StaticResource Muted}" FontSize="12" />
                         </StackPanel>
                     </DataTemplate>
@@ -59,6 +60,7 @@
                             <Button Content="Gold" Command="{Binding RefreshGoldCommand}" Padding="8,2" Margin="0" />
                         </StackPanel>
                         <TextBlock Text="{Binding ServerAckText}" Style="{StaticResource Muted}" FontSize="12" />
+                        <TextBlock Text="{Binding LastSignalText}" Style="{StaticResource Muted}" FontSize="12" />
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <TextBlock Text="Timp conectat: " Style="{StaticResource Muted}" />
                             <TextBlock Text="{Binding ConnectedFor}" />

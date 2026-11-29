@@ -40,6 +40,13 @@
                         <TextBox Text="{Binding MaxReconnectAttempts, UpdateSourceTrigger=LostFocus}" Width="120" />
                     </StackPanel>
                 </StackPanel>
+                <CheckBox Content="Verifica periodic daca serverul mai trimite semnale (la fiecare 10 s)" IsChecked="{Binding SignalWatchEnabled}" Margin="0,12,0,0" />
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="Timp fara semnal inainte de reconectare (secunde, 15–300)" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding SignalTimeoutSeconds, UpdateSourceTrigger=LostFocus}" Width="120" />
+                </StackPanel>
+                <TextBlock Text="Clientul Rust trimite un heartbeat la fiecare 5 s cand primeste mesaje reale de la server. Daca nu vine niciun semnal timp de X secunde si reconectarea e activa, contul se reconecteaza automat."
+                           Style="{StaticResource Muted}" TextWrapping="Wrap" Width="520" Margin="0,6,0,0" />
             </StackPanel></Border>
 
             <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel>
