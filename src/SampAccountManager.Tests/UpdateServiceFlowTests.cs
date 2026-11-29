@@ -86,6 +86,49 @@ public sealed class UpdateServiceFlowTests
     }
 
     [Fact]
+    public async Task NestedArchiveIsFlattenedBeforeApply()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = new AppPaths(root);
+            var settings = new SettingsService(paths);
+            using var ms = new MemoryStream();
+            using (var z = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var name in new[]
+                         {
+                             "SampAccountManager.exe", "current.txt",
+                             "versions/1.0.1/SampAccountManager.App.exe",
+                             "versions/1.0.1/samp_headless_client.exe",
+                             "versions/1.0.1/wintun.dll",
+                         })
+                {
+                    using var entry = z.CreateEntry(name).Open();
+                    entry.Write(new byte[] { 1, 2, 3 });
+                }
+            }
+            var zip = ms.ToArray();
+            var hash = Convert.ToHexString(SHA256.HashData(zip));
+            using var http = new HttpClient(new FakeHandler(zip, hash));
+            var svc = new UpdateService(paths, settings, _ => { }, "1.0.0.0", "test/repo", http);
+
+            var info = await svc.CheckAsync();
+            Assert.NotNull(info);
+            Assert.Null(await svc.DownloadAndStageAsync(info));
+
+            var staging = svc.StagingOf(info.Version.ToString());
+            Assert.True(File.Exists(Path.Combine(staging, "SampAccountManager.App.exe")));
+            Assert.True(File.Exists(Path.Combine(staging, "samp_headless_client.exe")));
+            Assert.False(Directory.Exists(Path.Combine(staging, "versions")));
+
+            svc.Apply(info);
+            Assert.True(File.Exists(Path.Combine(svc.VersionOf("2.0.0.0"), "SampAccountManager.App.exe")));
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch { } }
+    }
+
+    [Fact]
     public async Task WrongChecksumRefusesUpdate()
     {
         var root = NewRoot();

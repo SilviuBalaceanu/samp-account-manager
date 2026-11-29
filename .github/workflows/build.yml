@@ -109,7 +109,16 @@ jobs:
         run: |
           $v = $env:APP_VERSION
           $zip = "SampAccountManager-$v-win-x64.zip"
-          Compress-Archive -Path publish\* -DestinationPath $zip -Force
+          # Arhiva pentru updater contine direct cele 3 fisiere, nu folderul versions/.
+          # Updaterul isi creeaza singur versions/<v>/ la aplicare.
+          $release = "release"
+          Remove-Item -Path $release -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $release -Force | Out-Null
+          $appDir = "publish\versions\$v"
+          Copy-Item "$appDir\SampAccountManager.App.exe" "$release\SampAccountManager.App.exe" -Force
+          Copy-Item "$appDir\samp_headless_client.exe" "$release\samp_headless_client.exe" -Force
+          Copy-Item "$appDir\wintun.dll" "$release\wintun.dll" -Force
+          Compress-Archive -Path "$release\*" -DestinationPath $zip -Force
           $hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
           Set-Content -Path checksums.txt -Value "$hash  $zip" -NoNewline
           Write-Host "SHA256: $hash"

@@ -199,30 +199,46 @@ public sealed class UpdateService
             Directory.CreateDirectory(staging);
             ZipFile.ExtractToDirectory(zipPath, staging, overwriteFiles: true);
 
-            // Arhiva poate avea un folder radacina (de obicei numele repo-ului).
-            var root = staging;
-            var dirs = Directory.GetDirectories(staging);
-            if (dirs.Length == 1 && !File.Exists(Path.Combine(staging, AppExecutable)))
-                root = dirs[0];
+            // Arhiva poate avea fisierele la radacina sau intr-un subfolder (ex. versions/<v>/).
+            // Le gasim oriunde si le aducem la radacina staging-ului, indiferent de structura.
+            var appExe = FindFile(staging, AppExecutable) ?? Path.Combine(staging, AppExecutable);
+            if (!File.Exists(appExe)) return $"Arhiva nu contine {AppExecutable}.";
+            var headlessExe = FindFile(staging, HeadlessExecutable) ?? Path.Combine(staging, HeadlessExecutable);
+            if (!File.Exists(headlessExe)) return $"Arhiva nu contine {HeadlessExecutable}.";
+            var wintunLib = FindFile(staging, WintunLibrary);
 
-            if (!File.Exists(Path.Combine(root, AppExecutable)))
-                return $"Arhiva nu contine {AppExecutable}.";
-            if (!File.Exists(Path.Combine(root, HeadlessExecutable)))
-                return $"Arhiva nu contine {HeadlessExecutable}.";
-            if (!File.Exists(Path.Combine(root, WintunLibrary)))
-                _log("Avertisment update: wintun.dll lipseste din arhiva (VPN-ul nu va functiona).");
+            MoveToRoot(appExe, staging, AppExecutable);
+            MoveToRoot(headlessExe, staging, HeadlessExecutable);
+            if (wintunLib != null) MoveToRoot(wintunLib, staging, WintunLibrary);
+            else _log("Avertisment update: wintun.dll lipseste din arhiva (VPN-ul nu va functiona).");
 
-            // Normalizam: staging-ul trebuie sa contina direct fisierele aplicatiei.
-            if (!ReferenceEquals(root, staging) && root != staging)
+            // In versions/<v> ajung DOAR fisierele aplicatiei: eliminam launcherul,
+            // current.txt si eventualele foldere intermediare din arhiva.
+            foreach (var entry in Directory.GetFileSystemEntries(staging).ToList())
             {
-                foreach (var f in Directory.GetFiles(root)) File.Move(f, Path.Combine(staging, Path.GetFileName(f)), true);
-                foreach (var d in Directory.GetDirectories(root)) Directory.Move(d, Path.Combine(staging, Path.GetFileName(d)));
-                Directory.Delete(root, recursive: true);
+                var name = Path.GetFileName(entry);
+                if (name is AppExecutable or HeadlessExecutable or WintunLibrary) continue;
+                try
+                {
+                    if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+                    else File.Delete(entry);
+                }
+                catch { }
             }
             return null;
         }
         catch (OperationCanceledException) { return "Descarcarea a fost anulata."; }
         catch (Exception ex) { return "Eroare la pregatirea update-ului: " + ex.Message; }
+    }
+
+    private static string? FindFile(string root, string fileName) =>
+        Directory.GetFiles(root, fileName, SearchOption.AllDirectories).FirstOrDefault();
+
+    private static void MoveToRoot(string source, string staging, string fileName)
+    {
+        var dest = Path.Combine(staging, fileName);
+        if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase)) return;
+        File.Move(source, dest, overwrite: true);
     }
 
     private static string FindChecksum(string checksumsText, string fileName)
