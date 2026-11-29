@@ -36,21 +36,22 @@
                 </ListBox.ItemTemplate>
             </ListBox>
             <Border Grid.Column="2" Style="{StaticResource Card}" DataContext="{Binding Selected}"
-                    Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,14">
+                    VerticalAlignment="Top" Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <Button Content="Sterge" Style="{StaticResource DangerButton}"
                                 Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                 CommandParameter="{Binding}" />
                         <TextBlock Text="{Binding UpdatedText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0" />
                     </StackPanel>
                     <TextBlock Text="Titlu" Style="{StaticResource Muted}" Margin="0,0,0,4" />
-                    <TextBox Text="{Binding Title, UpdateSourceTrigger=LostFocus}" Margin="0,0,0,14" />
+                    <TextBox Text="{Binding Title, UpdateSourceTrigger=LostFocus}" Width="360"
+                             HorizontalAlignment="Left" Margin="0,0,0,12" />
                     <TextBlock Text="Continut" Style="{StaticResource Muted}" Margin="0,0,0,4" />
                     <TextBox Text="{Binding Text, UpdateSourceTrigger=LostFocus}" AcceptsReturn="True"
                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                             MinHeight="360" VerticalAlignment="Stretch" />
-                </DockPanel>
+                             Height="220" MaxHeight="260" />
+                </StackPanel>
             </Border>
         </Grid>
     </DockPanel>

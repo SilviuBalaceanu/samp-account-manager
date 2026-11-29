@@ -133,7 +133,9 @@ public sealed class SessionRow : ObservableObject
         ? $"Respect {c}/{m}" : "Respect -/-";
     public double RespectProgress => Controller.RespectMax is { } m && m > 0 && Controller.RespectCurrent is { } c
         ? Math.Clamp((double)c / m, 0, 1) : 0;
-    public string StatsLine => $"{LevelText}   ·   {RespectText}   ·   {GoldText}";
+    public string CashText => Controller.Cash is { } c ? $"{c:N0} $" : "-";
+    public string BankText => Controller.Bank is { } b ? $"{b:N0} $" : "-";
+    public string StatsLine => $"{LevelText}   ·   {RespectText}   ·   Gold {GoldText}   ·   Cash {CashText}";
     public string ServerAckText => Controller.LastServerAckUtc is { } a
         ? "Confirmat de server la " + a.ToLocalTime().ToString("HH:mm") : "Fara confirmare /stats";
     public string LastSignalText => Controller.LastServerSignalUtc is { } s
@@ -182,7 +184,8 @@ public sealed class SessionRow : ObservableObject
         foreach (var n in new[] { nameof(ServerText), nameof(VpnText), nameof(State), nameof(StateLabel), nameof(CanConnect), nameof(CanDisconnect),
                      nameof(ConnectedFor), nameof(PositionText), nameof(ServerNameText), nameof(Note),
                      nameof(PlayerIdText), nameof(PlayerIdValue), nameof(GoldText), nameof(LevelText), nameof(RespectText),
-                     nameof(RespectProgress), nameof(StatsLine), nameof(ServerAckText), nameof(LastSignalText), nameof(CanSendChat) })
+                     nameof(RespectProgress), nameof(StatsLine), nameof(CashText), nameof(BankText),
+                     nameof(ServerAckText), nameof(LastSignalText), nameof(CanSendChat) })
             OnPropertyChanged(n);
         ((RelayCommand)ConnectCommand).Raise();
         ((RelayCommand)DisconnectCommand).Raise();

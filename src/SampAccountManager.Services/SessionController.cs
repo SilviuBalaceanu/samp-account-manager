@@ -40,6 +40,9 @@ public sealed class SessionController : IDisposable
     public int? Level { get; private set; }
     public int? RespectCurrent { get; private set; }
     public int? RespectMax { get; private set; }
+    /// <summary>Bani in mana si banca, raportati de server in /stats.</summary>
+    public long? Cash { get; private set; }
+    public long? Bank { get; private set; }
     /// <summary>Ultimul raspuns /stats primit de la server (dovada ca serverul vede contul).</summary>
     public DateTime? LastServerAckUtc { get; private set; }
     /// <summary>Ultimul mesaj real primit de la server (heartbeat, inclusiv RPC-uri de status).</summary>
@@ -165,7 +168,7 @@ public sealed class SessionController : IDisposable
             _userStop = false;
             SessionId = Guid.NewGuid().ToString("N");
             Machine.BeginStart();
-            Gold = null; Level = null; RespectCurrent = null; RespectMax = null;
+            Gold = null; Level = null; RespectCurrent = null; RespectMax = null; Cash = null; Bank = null;
             LastServerAckUtc = null; LastServerSignalUtc = null; _statsRequestedAt = null; _clientCheckAt = null;
             _lastSignalCheckUtc = DateTime.UtcNow;
             _lastSignalWarnUtc = DateTime.MinValue;
@@ -285,7 +288,12 @@ public sealed class SessionController : IDisposable
             {
                 RespectCurrent = rc; RespectMax = rm;
             }
-            if (levelMatch.Success || respectMatch.Success) Changed?.Invoke(this);
+            // /stats: "General: Cash [$999,619] Banca [$9,114,225] Gold [30] ..."
+            var cashMatch = Regex.Match(text, @"\bCash\s*\[\s*\$([\d,\.]+)\s*\]", RegexOptions.IgnoreCase);
+            if (cashMatch.Success && TryParseLong(cashMatch.Groups[1].Value, out var cash)) Cash = cash;
+            var bankMatch = Regex.Match(text, @"\bBanca\s*\[\s*\$([\d,\.]+)\s*\]", RegexOptions.IgnoreCase);
+            if (bankMatch.Success && TryParseLong(bankMatch.Groups[1].Value, out var bank)) Bank = bank;
+            if (levelMatch.Success || respectMatch.Success || cashMatch.Success || bankMatch.Success) Changed?.Invoke(this);
             try { _finance?.Apply(AccountId, Nickname, text, DateTime.UtcNow); }
             catch { /* finantele nu trebuie sa intrerupa sesiunea */ }
             if (_goldPending && TryParseGold(text, out var gold))
@@ -466,6 +474,14 @@ public sealed class SessionController : IDisposable
             await StopAsync();
             await StartAsync(Server);
         });
+    }
+
+    private static bool TryParseLong(string raw, out long value)
+    {
+        value = 0;
+        var s = raw.Replace(",", "").Trim();
+        return long.TryParse(s, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>Reconectare controlata cand serverul a incetat sa trimita mesaje reale.</summary>
