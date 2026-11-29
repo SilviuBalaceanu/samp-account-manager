@@ -92,6 +92,8 @@ public sealed class AppSettings
 
     /// <summary>Daca serverul e plin, reincearca la intervalul ales in loc sa astepte manual.</summary>
     public bool RetryWhenServerFull { get; set; } = true;
+    /// <summary>Versiunea pentru care a fost actualizat deja iconul scurtaturilor.</summary>
+    public string? ShortcutIconVersion { get; set; }
 
     /// <summary>Regiuni PIA pe care utilizatorul le-a eliminat din lista (nu functioneaza pe server).</summary>
     public List<string> HiddenPiaRegionIds { get; set; } = new();

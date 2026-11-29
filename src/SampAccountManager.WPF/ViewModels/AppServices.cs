@@ -42,6 +42,15 @@ public sealed class AppServices
         Notes = new NotesService(Paths);
         Updates = new UpdateService(Paths, Settings, AddActivity,
             Assembly.GetExecutingAssembly().GetName().Version?.ToString());
+        // Update-ul nu recreeaza scurtaturile: le actualizam iconul o data pe versiune.
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "";
+        if (!string.Equals(Settings.Settings.ShortcutIconVersion, version, StringComparison.Ordinal))
+        {
+            var fixedCount = ShortcutIconFix.Apply(Paths.Root is { Length: > 0 } ? System.IO.Path.Combine(Paths.Root, "SampAccountManager.exe") : "", AddActivity);
+            Settings.Settings.ShortcutIconVersion = version;
+            Settings.Touch();
+            if (fixedCount > 0) AddActivity($"Icon actualizat pe {fixedCount} scurtatura(scurtaturi).");
+        }
         var removed = Updates.CleanupOldVersions();
         if (removed.Count > 0) AddActivity("Versiuni vechi sterse: " + string.Join(", ", removed));
     }
