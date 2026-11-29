@@ -90,6 +90,9 @@ public sealed class AppSettings
     /// <summary>Secunde fara niciun mesaj de la server inainte de reconectare (15..300).</summary>
     public int SignalTimeoutSeconds { get; set; } = 60;
 
+    /// <summary>Daca serverul e plin, reincearca la intervalul ales in loc sa astepte manual.</summary>
+    public bool RetryWhenServerFull { get; set; } = true;
+
     /// <summary>Regiuni PIA pe care utilizatorul le-a eliminat din lista (nu functioneaza pe server).</summary>
     public List<string> HiddenPiaRegionIds { get; set; } = new();
 

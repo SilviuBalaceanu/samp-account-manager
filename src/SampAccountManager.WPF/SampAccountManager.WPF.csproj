@@ -8,7 +8,7 @@
     <RootNamespace>SampAccountManager.WPF</RootNamespace>
     <AssemblyName>SampAccountManager</AssemblyName>
     <ApplicationTitle>SA-MP Account Manager</ApplicationTitle>
-    <Version>1.0.7</Version>
+    <Version>1.0.8</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Calea clientului Rust compilat; in CI se transmite cu -p:HeadlessExe=... -->
     <HeadlessExe Condition="'$(HeadlessExe)' == ''">$(MSBuildThisFileDirectory)..\SampHeadlessClient\target\release\samp_headless_client.exe</HeadlessExe>
@@ -20,6 +20,10 @@
   </ItemGroup>
   <ItemGroup Condition="Exists('$(HeadlessExe)')">
     <Content Include="$(HeadlessExe)" Link="samp_headless_client.exe" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Resources\logo.png" />
+    <Resource Include="Resources\logo.ico" />
   </ItemGroup>
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)wintun.dll')">
     <Content Include="$(MSBuildThisFileDirectory)wintun.dll" Link="wintun.dll" CopyToOutputDirectory="PreserveNewest" />

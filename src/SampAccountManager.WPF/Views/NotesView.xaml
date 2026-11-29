@@ -1,0 +1,57 @@
+<UserControl x:Class="SampAccountManager.WPF.Views.NotesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="+ Notita noua" Style="{StaticResource PrimaryButton}" Command="{Binding AddCommand}" />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Notite" Style="{StaticResource H1}" />
+                <TextBlock Text="Text liber, salvat automat. Util pentru parole de server, comenzi, URL-uri sau planuri."
+                           Style="{StaticResource Muted}" />
+            </StackPanel>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusText}" Style="{StaticResource Muted}" FontSize="11" Margin="0,10,0,0" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}" ItemContainerStyle="{StaticResource RowItem}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="★" ToolTip="Fixeaza / elibereaza"
+                                    Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                    CommandParameter="{Binding}" Style="{StaticResource IconButton}"
+                                    Foreground="{StaticResource WarnBrush}" Margin="4,0,0,0" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding UpdatedText}" Style="{StaticResource Muted}" FontSize="11" />
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Border Grid.Column="2" Style="{StaticResource Card}" DataContext="{Binding Selected}"
+                    Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,14">
+                        <Button Content="Sterge" Style="{StaticResource DangerButton}"
+                                Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}" />
+                        <TextBlock Text="{Binding UpdatedText}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </StackPanel>
+                    <TextBlock Text="Titlu" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                    <TextBox Text="{Binding Title, UpdateSourceTrigger=LostFocus}" Margin="0,0,0,14" />
+                    <TextBlock Text="Continut" Style="{StaticResource Muted}" Margin="0,0,0,4" />
+                    <TextBox Text="{Binding Text, UpdateSourceTrigger=LostFocus}" AcceptsReturn="True"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             MinHeight="360" VerticalAlignment="Stretch" />
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -123,6 +123,21 @@ public sealed class FinanceService
         Save();
     }
 
+    /// <summary>Reincarca datele de pe disk (de exemplu dupa o restaurare de backup).</summary>
+    public void Reload()
+    {
+        lock (_gate)
+        {
+            _data = JsonFileStore.Load(_paths.FinanceFile, () => new FinanceData());
+            if (_data.Accounts == null) _data.Accounts = new List<AccountFinance>();
+            if (_data.Recent == null) _data.Recent = new List<PaydayRecord>();
+            if (_data.ArchivedKeys == null) _data.ArchivedKeys = new HashSet<string>();
+            if (_data.HiddenAccountIds == null) _data.HiddenAccountIds = new HashSet<Guid>();
+            _pending.Clear();
+        }
+        Changed?.Invoke();
+    }
+
     /// <summary>Adauga manual o intrare in Finante (fara cont SA-MP asociat).</summary>
     public AccountFinance? AddManual(string nickname)
     {

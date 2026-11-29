@@ -329,7 +329,7 @@ public sealed class SessionController : IDisposable
         {
             ReleaseVpn();
             if (skippedByPolicy)
-                Log("Fara reconectare automata: respingere explicita/server plin. Apasa CONNECT manual dupa ~30 s.");
+                Log("Fara reconectare automata: respingere explicita sau server plin (reincercarea e oprita in Settings).");
         }
         Changed?.Invoke(this);
         if (schedule) ScheduleReconnect();
@@ -345,6 +345,11 @@ public sealed class SessionController : IDisposable
         // slotul in ~30 s, deci reincercam la intervalul ales de utilizator pana reuseste.
         // Verificarea e inainte de filtrele de text, ca mesajul contine "respins".
         if (Machine.NameInUse) return true;
+
+        // Serverul plin e tranzitoriu: elibereaza un slot in timp. Reincercam doar
+        // daca utilizatorul a activat optiunea dedicata (implicit activa).
+        if (Machine.LastErrorCode is "ServerFull" || Machine.DisconnectReason?.Contains("server plin", StringComparison.OrdinalIgnoreCase) == true)
+            return s.RetryWhenServerFull;
 
         var reason = Machine.DisconnectReason ?? "";
         var err = Machine.LastError ?? "";

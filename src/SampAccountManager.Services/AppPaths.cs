@@ -12,6 +12,7 @@ public sealed class AppPaths
     public string SettingsFile => Path.Combine(DataDir, "settings.json");
     public string VpnProfilesFile => Path.Combine(DataDir, "vpn-profiles.json");
     public string FinanceFile => Path.Combine(DataDir, "finance.json");
+    public string NotesFile => Path.Combine(DataDir, "notes.json");
     /// <summary>Configurile WireGuard temporare, scrise doar cat timp tunelul e activ.</summary>
     public string WireGuardDir => Path.Combine(Root, "wireguard");
 

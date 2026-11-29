@@ -24,6 +24,7 @@ public sealed class ShellViewModel : ObservableObject
     public FinanceViewModel Finance { get; }
     public SessionsViewModel Sessions { get; }
     public SettingsViewModel Settings { get; }
+    public NotesViewModel Notes { get; }
     public LogsViewModel Logs { get; }
     public List<NavItem> Nav { get; }
 
@@ -37,12 +38,13 @@ public sealed class ShellViewModel : ObservableObject
         Finance = new FinanceViewModel(s);
         Sessions = new SessionsViewModel(this, s);
         Settings = new SettingsViewModel(this, s);
+        Notes = new NotesViewModel(s);
         Logs = new LogsViewModel(s);
         Nav = new List<NavItem>
         {
             new("Dashboard", Dashboard), new("Accounts", Accounts), new("Servers", Servers),
             new("VPN / PIA", Vpn), new("Sessions", Sessions), new("Finante", Finance),
-            new("Settings", Settings), new("Logs", Logs),
+            new("Settings", Settings), new("Notite", Notes), new("Logs", Logs),
         };
         _selectedNav = Nav[0];
 

@@ -665,6 +665,11 @@ public sealed class SettingsViewModel : ObservableObject
         get => M.SignalTimeoutSeconds;
         set { M.SignalTimeoutSeconds = Math.Clamp(value, 15, 300); _s.Settings.Touch(); OnPropertyChanged(); }
     }
+    public bool RetryWhenServerFull
+    {
+        get => M.RetryWhenServerFull;
+        set { if (M.RetryWhenServerFull == value) return; M.RetryWhenServerFull = value; _s.Settings.Touch(); OnPropertyChanged(); }
+    }
 
 
     public string Status { get => _status; set => Set(ref _status, value); }
@@ -715,7 +720,8 @@ public sealed class SettingsViewModel : ObservableObject
     {
         foreach (var n in new[] { nameof(AutoStart), nameof(AutoSave), nameof(ManualSaveVisible), nameof(LogFolder), nameof(DefaultServer),
                      nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts),
-                     nameof(SignalWatchEnabled), nameof(SignalTimeoutSeconds), nameof(PiaUsername), nameof(PiaRegionCount),
+                     nameof(SignalWatchEnabled), nameof(SignalTimeoutSeconds), nameof(RetryWhenServerFull),
+                     nameof(PiaUsername), nameof(PiaRegionCount),
                      nameof(CurrentVersion), nameof(UpdateMode), nameof(UpdateStatus), nameof(UpdateInstalled), nameof(LastUpdateCheckText) })
             OnPropertyChanged(n);
     }
@@ -766,6 +772,7 @@ public sealed class SettingsViewModel : ObservableObject
         {
             _s.Backup.Restore(dlg.FileName);
             _s.Settings.Reload(); _s.Accounts.Reload(); _s.Servers.Reload();
+            _s.VpnProfiles.Reload(); _s.Finance.Reload(); _s.Notes.Reload();
             _shell.ReloadAll();
             Status = "Restaurat din " + System.IO.Path.GetFileName(dlg.FileName) +
                      ". Parolele sunt protejate pe utilizatorul Windows care a facut backup-ul.";

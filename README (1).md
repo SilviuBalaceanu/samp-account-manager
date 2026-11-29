@@ -9,6 +9,10 @@ Server implicit: **B-Zone** `rpg.b-zone.ro:7777`.
 - Stergerea unui cont se poate face direct din randul lui (butonul ✕), cu confirmare.
 - In Finante poti adauga/sterge manual conturi; cele sterse nu mai reapar automat din loguri („Readuga toate" le readuce).
 - In VPN / PIA poti elimina regiuni care nu functioneaza pe server (persistent), poti cauta regiuni si le poti readuga; lista e mai inalta si are buton de stergere pe fiecare rand.
+- Pagina **Notite** (meniu lateral) permite notite libere cu titlu, text, pin si salvare automata in `data/notes.json`.
+- **Backupul** include acum si `finance.json` si `notes.json`; restaurarea le reincarca pe ambele.
+- Serverul plin e reconectabil prin optiunea „Reincearca si daca serverul e plin" (activata implicit).
+- Logo modern (SVG/PNG/ICO) in interfata, bara de titlu si instalator.
 
 ## Structura
 ```

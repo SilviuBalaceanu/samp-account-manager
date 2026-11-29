@@ -20,6 +20,7 @@ public sealed class AppServices
     public FinanceService Finance { get; }
     public SessionManager Sessions { get; }
     public UpdateService Updates { get; }
+    public NotesService Notes { get; }
     public ObservableCollection<string> Activity { get; } = new();
 
     /// <param name="root">Folderul de instalare, trimis de launcher. Null = build portabil/dezvoltare.</param>
@@ -38,6 +39,7 @@ public sealed class AppServices
         Finance = new FinanceService(Paths, Settings);
         Finance.EnsureAccounts(Accounts.Items);
         Sessions = new SessionManager(Paths, Logs, Settings, Accounts, VpnProfiles, Vpn, Finance);
+        Notes = new NotesService(Paths);
         Updates = new UpdateService(Paths, Settings, AddActivity,
             Assembly.GetExecutingAssembly().GetName().Version?.ToString());
         var removed = Updates.CleanupOldVersions();

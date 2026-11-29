@@ -66,6 +66,7 @@
                         <TextBlock Text="Incercari maxime" Style="{StaticResource Muted}" Margin="0,10,0,4" />
                         <TextBox Text="{Binding MaxReconnectAttempts, UpdateSourceTrigger=LostFocus}" Width="110" />
                         <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,14,0,14" />
+                        <CheckBox Content="Reincearca si daca serverul e plin (la intervalul ales)" IsChecked="{Binding RetryWhenServerFull}" Margin="0,0,0,8" />
                         <CheckBox Content="Verifica semnalul serverului la fiecare 10 s" IsChecked="{Binding SignalWatchEnabled}" />
                         <TextBlock Text="Timp fara semnal inainte de reconectare (secunde, 15–300)"
                                    Style="{StaticResource Muted}" Margin="0,8,0,4" />
@@ -130,7 +131,7 @@
                 <Border Style="{StaticResource Card}" Width="452" Margin="0,0,14,14">
                     <StackPanel>
                         <TextBlock Text="06  ·  Backup si restaurare" Style="{StaticResource H2}" />
-                        <TextBlock Text="Conturile, serverele si setarile intr-un .zip. Parolele raman legate de acelasi utilizator Windows."
+                        <TextBlock Text="Conturile, serverele, setarile, finantele si notitele intr-un .zip. Parolele raman legate de acelasi utilizator Windows."
                                    Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,-4,0,12" />
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Creeaza backup" Style="{StaticResource PrimaryButton}" Command="{Binding BackupCommand}" />

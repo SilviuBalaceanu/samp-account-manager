@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SampAccountManager.WPF.ViewModels"
         xmlns:v="clr-namespace:SampAccountManager.WPF.Views"
-        Title="SA-MP Account Manager" Width="1180" Height="760" MinWidth="980" MinHeight="620"
+        Title="SA-MP Account Manager" Icon="pack://application:,,,/Resources/logo.ico"
+        Width="1180" Height="760" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><v:DashboardView /></DataTemplate>
@@ -13,6 +14,7 @@
         <DataTemplate DataType="{x:Type vm:SessionsViewModel}"><v:SessionsView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:FinanceViewModel}"><v:FinanceView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:NotesViewModel}"><v:NotesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LogsViewModel}"><v:LogsView /></DataTemplate>
     </Window.Resources>
     <Grid Background="{StaticResource BgBrush}">
@@ -24,8 +26,13 @@
         <Border Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
             <DockPanel Margin="14">
                 <StackPanel DockPanel.Dock="Top" Margin="6,6,0,22">
-                    <TextBlock Text="SA-MP" FontSize="22" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
-                    <TextBlock Text="Account Manager" Style="{StaticResource Muted}" />
+                    <StackPanel Orientation="Horizontal">
+                        <Image Source="/Resources/logo.png" Width="40" Height="40" Margin="0,0,10,0" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="SA-MP" FontSize="20" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                            <TextBlock Text="Account Manager" Style="{StaticResource Muted}" FontSize="12" />
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="Client headless · fara GTA" Style="{StaticResource Muted}" FontSize="11" Margin="6,0,0,0" />
                 <ListBox ItemsSource="{Binding Nav}" SelectedItem="{Binding SelectedNav, Mode=TwoWay}"

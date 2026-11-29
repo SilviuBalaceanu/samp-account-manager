@@ -5,7 +5,7 @@
 ; CI poate suprascrie versiunea cu: iscc /dMyAppVersion=1.3.0 installer.iss
 
 #define MyAppName "SA-MP Account Manager"
-#define MyAppVersion "1.0.7"
+#define MyAppVersion "1.0.8"
 #define MyAppPublisher "Silviu Balaceanu"
 #define MyAppURL "https://github.com/SilviuBalaceanu/samp-account-manager"
 #define MyAppExeName "SampAccountManager.exe"
@@ -25,6 +25,8 @@ DefaultDirName={localappdata}\SampAccountManager
 DefaultGroupName={#MyAppName}
 OutputDir=setup
 OutputBaseFilename=SampAccountManager-{#MyAppVersion}-setup
+SetupIconFile=src\SampAccountManager.WPF\Resources\logo.ico
+UninstallIconFile=src\SampAccountManager.WPF\Resources\logo.ico
 Compression=lzma
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
