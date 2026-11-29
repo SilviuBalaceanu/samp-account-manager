@@ -1,5 +1,8 @@
 name: build-windows
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main, master]
@@ -133,7 +136,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            SampAccountManager-${{ env.APP_VERSION }}-win-x64.zip
+            SampAccountManager-*-win-x64.zip
             checksums.txt
           generate_release_notes: true
         env:
