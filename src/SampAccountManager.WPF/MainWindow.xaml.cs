@@ -17,7 +17,7 @@ public partial class MainWindow : Window
         DataContext = _vm;
     }
 
-    protected override async void OnClosing(CancelEventArgs e)
+    protected override void OnClosing(CancelEventArgs e)
     {
         if (_closing) { base.OnClosing(e); return; }
         if (_vm.HasDirtyData)
@@ -31,18 +31,18 @@ public partial class MainWindow : Window
                 catch (Exception ex) { MessageBox.Show("Salvarea a esuat: " + ex.Message, "Inchidere", MessageBoxButton.OK, MessageBoxImage.Warning); }
             }
         }
-        // oprim curat toate sesiunile: niciun proces headless nu trebuie sa ramana in fundal
-        e.Cancel = true;
+        // Oprim curat sesiunile inainte de inchidere, dar NU anulam Close():
+        // utilizatorul trebuie sa inchida aplicatia dintr-o singura apasare pe X.
+        // Curatena e limitata la 6 s (StopAsync forteaza kill-ul dupa acest timp).
         _closing = true;
         IsEnabled = false;
         try
         {
             var all = _vm.Services.Sessions.DisconnectAllAsync();
-            await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(6)));
+            all.Wait(TimeSpan.FromSeconds(6));
         }
         catch { }
         try { _vm.Services.Sessions.Dispose(); } catch { }
-        try { Close(); }
-        catch (InvalidOperationException) { /* fereastra deja in curs de inchidere */ }
+        base.OnClosing(e);
     }
 }
