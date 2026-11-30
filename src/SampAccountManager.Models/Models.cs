@@ -95,6 +95,11 @@ public sealed class AppSettings
     /// <summary>Versiunea pentru care a fost actualizat deja iconul scurtaturilor.</summary>
     public string? ShortcutIconVersion { get; set; }
 
+    /// <summary>Token PIA pastrat intre reporniri: fiecare /token consuma o incercare
+    /// si PIA limiteaza strict pe IP. Expira dupa 23 h.</summary>
+    public string PiaCachedToken { get; set; } = "";
+    public DateTime? PiaTokenExpiresUtc { get; set; }
+
     /// <summary>Regiuni PIA pe care utilizatorul le-a eliminat din lista (nu functioneaza pe server).</summary>
     public List<string> HiddenPiaRegionIds { get; set; } = new();
 

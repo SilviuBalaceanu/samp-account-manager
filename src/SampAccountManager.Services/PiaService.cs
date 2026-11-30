@@ -35,6 +35,12 @@ public sealed class PiaService
     {
         _settings = settings;
         _protector = protector;
+        var s = settings.Settings;
+        if (!string.IsNullOrWhiteSpace(s.PiaCachedToken) && s.PiaTokenExpiresUtc > DateTime.UtcNow)
+        {
+            _token = s.PiaCachedToken;
+            _tokenExpiresUtc = s.PiaTokenExpiresUtc.Value;
+        }
     }
 
     public bool HasCredentials => !string.IsNullOrWhiteSpace(_settings.Settings.PiaUsername) &&
@@ -80,13 +86,15 @@ public sealed class PiaService
         _settings.Settings.PiaUsername = username.Trim();
         if (!string.IsNullOrEmpty(password))
             _settings.Settings.ProtectedPiaPassword = _protector.Protect(password);
+        _settings.Settings.PiaCachedToken = "";
+        _settings.Settings.PiaTokenExpiresUtc = null;
         _settings.Touch();
         lock (_gate) { _token = null; _regions = new List<PiaRegion>(); }
     }
 
     public async Task<string?> TestCredentialsAsync()
     {
-        try { await GetTokenAsync(force: true); return null; }
+        try { await GetTokenAsync(force: false); return null; }
         catch (Exception ex) { return "Autentificare PIA esuata: " + ex.Message; }
     }
 
@@ -114,37 +122,50 @@ public sealed class PiaService
             new KeyValuePair<string, string>("username", s.PiaUsername),
             new KeyValuePair<string, string>("password", password),
         });
-        // /token e de asemenea rate-limitat: retry la 429/5xx cu cooldown.
+        // Un 429 inseamna ca PIA a limitat IP/contul. NOI incercari agraveaza
+        // limitarea, deci oprim imediat si afisam un mesaj clar, cu backoff lung.
+        var now = DateTime.UtcNow;
+        if (_throttledUntilUtc > now)
+            throw new InvalidOperationException(
+                $"PIA a limitat temporar cererile (429). Se reia automat dupa {_throttledUntilUtc.ToLocalTime():HH:mm}.");
+
         {
             string body = "";
             string? token = null;
-            for (var attempt = 0; attempt < 4; attempt++)
+            for (var attempt = 0; attempt < 3; attempt++)
             {
                 await WaitForPiaSlotAsync();
                 using var response = await _meta.PostAsync(MetaBase + "/token", content);
                 body = await response.Content.ReadAsStringAsync();
+                var code = (int)response.StatusCode;
+                if (code == 429)
+                {
+                    var retry = response.Headers.RetryAfter?.Delta;
+                    var cooldown = retry.HasValue && retry.Value > TimeSpan.Zero ? retry.Value : TimeSpan.FromMinutes(30);
+                    _throttledUntilUtc = DateTime.UtcNow.Add(cooldown);
+                    throw new InvalidOperationException(
+                        $"PIA a limitat cererile (429). Nu mai insistam: urmatoarea incercare dupa {_throttledUntilUtc.ToLocalTime():HH:mm}.");
+                }
                 if (response.IsSuccessStatusCode)
                 {
                     using var json = JsonDocument.Parse(body);
                     token = json.RootElement.TryGetProperty("token", out var t) ? t.GetString() : null;
                     if (!string.IsNullOrWhiteSpace(token)) break;
                 }
-                var code = (int)response.StatusCode;
-                var retry = response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero;
-                var delay = retry > TimeSpan.Zero ? retry : code == 429 ? TimeSpan.FromSeconds(10 + attempt * 5) : TimeSpan.FromMilliseconds(300);
-                if (code == 429) _throttledUntilUtc = DateTime.UtcNow.Add(delay);
-                if (attempt == 3 || ((code is not (401 or 403 or 429)) && code < 500))
+                if (attempt == 2 || (code != 401 && code != 403 && code < 500))
                     throw new InvalidOperationException($"PIA a refuzat autentificarea ({code}): {Trim(body)}");
-                await Task.Delay(delay);
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
             }
             if (string.IsNullOrWhiteSpace(token))
                 throw new InvalidOperationException("PIA nu a returnat token de autentificare: " + Trim(body));
 
-            lock (_gate)
-            {
-                _token = token;
-                _tokenExpiresUtc = DateTime.UtcNow.AddHours(23); // scriptul oficial considera 24h
-            }
+            var expires = DateTime.UtcNow.AddHours(23); // scriptul oficial considera 24h
+            lock (_gate) { _token = token; _tokenExpiresUtc = expires; }
+            // Cache persistent: repornirea aplicatiei NU mai consuma o cerere /token.
+            var st = _settings.Settings;
+            st.PiaCachedToken = token;
+            st.PiaTokenExpiresUtc = expires;
+            _settings.Touch();
             return token;
         }
     }
@@ -227,10 +248,16 @@ public sealed class PiaService
                 if (response.IsSuccessStatusCode) break;
                 var code = (int)response.StatusCode;
                 if (code is 401 or 403) needFreshToken = true;
-                var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero;
-                var delay = retryAfter > TimeSpan.Zero ? retryAfter : code == 429 ? TimeSpan.FromSeconds(10 + attempt * 5) : TimeSpan.FromMilliseconds(300);
-                if (code == 429) _throttledUntilUtc = DateTime.UtcNow.Add(delay);
-                if (attempt < 4 && ((code is 401 or 403 or 429) || code >= 500))
+                if (code == 429)
+                {
+                    var retryAfter = response.Headers.RetryAfter?.Delta;
+                    var cooldown = retryAfter.HasValue && retryAfter.Value > TimeSpan.Zero ? retryAfter.Value : TimeSpan.FromMinutes(30);
+                    _throttledUntilUtc = DateTime.UtcNow.Add(cooldown);
+                    throw new InvalidOperationException(
+                        $"PIA a limitat cererile (429). Nu mai insistam: urmatoarea incercare dupa {_throttledUntilUtc.ToLocalTime():HH:mm}.");
+                }
+                var delay = TimeSpan.FromMilliseconds(300);
+                if (attempt < 4 && ((code is 401 or 403) || code >= 500))
                 {
                     await Task.Delay(delay);
                     continue;
