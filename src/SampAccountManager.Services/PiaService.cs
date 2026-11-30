@@ -24,6 +24,8 @@ public sealed class PiaService
     private readonly IPasswordProtector _protector;
     private readonly HttpClient _meta = new();
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _piaGate = new(1, 1);
+    private DateTime _lastAddKeyUtc = DateTime.MinValue;
     private string? _token;
     private DateTime _tokenExpiresUtc;
     private List<PiaRegion> _regions = new();
@@ -91,21 +93,40 @@ public sealed class PiaService
             new KeyValuePair<string, string>("username", s.PiaUsername),
             new KeyValuePair<string, string>("password", password),
         });
-        using var response = await _meta.PostAsync(MetaBase + "/token", content);
-        var body = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"PIA a refuzat autentificarea ({(int)response.StatusCode}): {Trim(body)}");
-        using var json = JsonDocument.Parse(body);
-        var token = json.RootElement.TryGetProperty("token", out var t) ? t.GetString() : null;
-        if (string.IsNullOrWhiteSpace(token))
-            throw new InvalidOperationException("PIA nu a returnat token de autentificare: " + Trim(body));
-
-        lock (_gate)
+        // /token e de asemenea rate-limitat; serializam si aici, cu retry la 429/5xx.
+        await _piaGate.WaitAsync();
+        try
         {
-            _token = token;
-            _tokenExpiresUtc = DateTime.UtcNow.AddHours(23); // scriptul oficial considera 24h
+            string body = "";
+            string? token = null;
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                using var response = await _meta.PostAsync(MetaBase + "/token", content);
+                body = await response.Content.ReadAsStringAsync();
+                if (response.IsSuccessStatusCode)
+                {
+                    using var json = JsonDocument.Parse(body);
+                    token = json.RootElement.TryGetProperty("token", out var t) ? t.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(token)) break;
+                }
+                var code = (int)response.StatusCode;
+                var retry = response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero;
+                var delay = retry > TimeSpan.Zero ? retry : code == 429 ? TimeSpan.FromSeconds(3 + attempt * 3) : TimeSpan.FromMilliseconds(300);
+                if (attempt == 3 || ((code is not (401 or 403 or 429)) && code < 500))
+                    throw new InvalidOperationException($"PIA a refuzat autentificarea ({code}): {Trim(body)}");
+                await Task.Delay(delay);
+            }
+            if (string.IsNullOrWhiteSpace(token))
+                throw new InvalidOperationException("PIA nu a returnat token de autentificare: " + Trim(body));
+
+            lock (_gate)
+            {
+                _token = token;
+                _tokenExpiresUtc = DateTime.UtcNow.AddHours(23); // scriptul oficial considera 24h
+            }
+            return token;
         }
-        return token;
+        finally { _piaGate.Release(); }
     }
 
     public async Task<List<PiaRegion>> GetRegionsAsync(bool force = false)
@@ -159,27 +180,38 @@ public sealed class PiaService
         var token = await GetTokenAsync();
         var (privateKey, publicKey) = X25519.GenerateKeyPair();
 
-        using var handler = new SocketsHttpHandler { ConnectCallback = (ctx, ct) => ConnectToServerAsync(region.ServerIp, ct) };
-        handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, _, _) => ValidatePiaCertificate(cert, region.ServerHostname);
-        using var http = new HttpClient(handler);
         string body = "";
-        for (var attempt = 0; attempt < 2; attempt++)
+        // PIA limiteaza /addKey pe IP. Conectarea in masa (10+ conturi) declansa
+        // HTTP 429 too_many_attempts: serializam apelurile si lasam un mic间隔
+        // intre ele, cu retry conform Retry-After.
+        await _piaGate.WaitAsync();
+        try
         {
-            // La 401/403 tokenul expirase brusc; la 502 PIA e in mentenanta. O singura
-            // reincercare cu token proaspat e suficienta si nu blocheaza conectarea.
-            var currentToken = attempt == 0 ? token : await GetTokenAsync(force: true);
-            var url = $"https://{region.ServerHostname}:{WireGuardPort}/addKey?pt={Uri.EscapeDataString(currentToken)}&pubkey={Uri.EscapeDataString(publicKey)}";
-            using var response = await http.GetAsync(url);
-            body = await response.Content.ReadAsStringAsync();
-            if (response.IsSuccessStatusCode) break;
-            var code = (int)response.StatusCode;
-            if (attempt == 0 && (code is 401 or 403 || code >= 500))
+            using var handler = new SocketsHttpHandler { ConnectCallback = (ctx, ct) => ConnectToServerAsync(region.ServerIp, ct) };
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, _, _) => ValidatePiaCertificate(cert, region.ServerHostname);
+            using var http = new HttpClient(handler);
+            for (var attempt = 0; attempt < 4; attempt++)
             {
-                await Task.Delay(code >= 500 ? 500 : 100);
-                continue;
+                var wait = TimeSpan.FromMilliseconds(1200) - (DateTime.UtcNow - _lastAddKeyUtc);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait);
+                var currentToken = attempt == 0 ? token : await GetTokenAsync(force: true);
+                var url = $"https://{region.ServerHostname}:{WireGuardPort}/addKey?pt={Uri.EscapeDataString(currentToken)}&pubkey={Uri.EscapeDataString(publicKey)}";
+                using var response = await http.GetAsync(url);
+                body = await response.Content.ReadAsStringAsync();
+                _lastAddKeyUtc = DateTime.UtcNow;
+                if (response.IsSuccessStatusCode) break;
+                var code = (int)response.StatusCode;
+                var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero;
+                var delay = retryAfter > TimeSpan.Zero ? retryAfter : code == 429 ? TimeSpan.FromSeconds(3 + attempt * 2) : TimeSpan.Zero;
+                if (attempt < 3 && ((code is 401 or 403 or 429) || code >= 500))
+                {
+                    await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(300));
+                    continue;
+                }
+                throw new InvalidOperationException($"PIA WireGuard a refuzat cheia ({code}): {Trim(body)}");
             }
-            throw new InvalidOperationException($"PIA WireGuard a refuzat cheia ({code}): {Trim(body)}");
         }
+        finally { _piaGate.Release(); }
 
         using var json = JsonDocument.Parse(body);
         var root = json.RootElement;
