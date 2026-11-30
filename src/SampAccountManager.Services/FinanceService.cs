@@ -36,11 +36,12 @@ public sealed class FinanceService
         // Initializam totalurile cumulative DIN datele existente inainte de orice import:
         // altfel inregistrarile deja prezente ar fi contabilizate de doua ori.
         MigrateLifetime();
-        if (!_data.ImportDone || !_data.RepairDone)
+        if (!_data.ImportDone || !_data.RepairDone || !_data.ThousandsRepairDone)
         {
             ImportFromLogs();
             _data.ImportDone = true;
             _data.RepairDone = true;
+            _data.ThousandsRepairDone = true;
         }
         Normalize();
         RefreshLastBalances();
@@ -89,8 +90,9 @@ public sealed class FinanceService
         {
             foreach (var a in accounts)
             {
-                // Conturile sterse manual raman sterse si la urmatoarea pornire.
-                if (_data.HiddenAccountIds.Contains(a.Id)) continue;
+                // Daca un cont exista inca in lista principala si e conectat, nu mai
+                // e „sters": il readucem in Finante (altfel payday-urile i se pierd).
+                _data.HiddenAccountIds.Remove(a.Id);
                 var entry = _data.Accounts.FirstOrDefault(x => x.AccountId == a.Id);
                 if (entry == null)
                 {
@@ -391,10 +393,28 @@ public sealed class FinanceService
         var m = Regex.Match(text, Regex.Escape(label) + @"\s*:\s*(-?[\d,\.]+)\$", RegexOptions.IgnoreCase);
         if (!m.Success) return false;
         var token = m.Groups[1].Value;
-        // 1,234.56$ (US) vs 1.234,56$ (EU): separatorul zecimal e ultimul gasit.
+        // 1,234.56$ (US), 1.234,56$ (EU), dar si 9,193,786$ (US cu grupuri de mii).
+        // Un simplu Replace(',', '.') strica sumele cu mai multi separatori.
         var lastComma = token.LastIndexOf(',');
         var lastDot = token.LastIndexOf('.');
-        var raw = lastComma > lastDot ? token.Replace(".", "").Replace(',', '.') : token.Replace(",", "");
+        string raw;
+        if (lastComma >= 0 && lastDot >= 0)
+            raw = lastComma > lastDot ? token.Replace(".", "").Replace(',', '.') : token.Replace(",", "");
+        else if (lastComma >= 0)
+        {
+            var parts = token.Split(',');
+            raw = parts.Length == 2 && parts[1].Length is 1 or 2 && parts[0].Length <= 3
+                ? parts[0] + "." + parts[1]   // 1,5
+                : token.Replace(",", "");     // 9,193,786
+        }
+        else if (lastDot >= 0)
+        {
+            var parts = token.Split('.');
+            raw = parts.Length == 2 && parts[1].Length is 1 or 2 && parts[0].Length <= 3
+                ? token                        // 0.06
+                : token.Replace(".", "");      // 1.234.567
+        }
+        else raw = token;
         if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
         {
             value = (long)Math.Round(d);

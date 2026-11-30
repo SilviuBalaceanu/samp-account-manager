@@ -54,4 +54,6 @@ public sealed class FinanceData
     public HashSet<Guid> HiddenAccountIds { get; set; } = new();
     /// <summary>Nickname-uri sterse manual (pentru importul din loguri, unde Guid-ul e gol).</summary>
     public HashSet<string> HiddenNicknames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Repara o singura data payday-urile respinse de parserul cu grupuri de mii.</summary>
+    public bool ThousandsRepairDone { get; set; }
 }

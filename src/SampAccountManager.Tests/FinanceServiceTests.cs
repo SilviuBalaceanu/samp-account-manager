@@ -28,12 +28,16 @@ public sealed class FinanceServiceTests
             finance.Remove(acc.Id);
             Assert.DoesNotContain(finance.Accounts, a => a.Nickname == "RealAcc");
 
+            // Stergerea reala inseamna ca dispare si din lista de conturi; un cont
+            // care ramane in Accounts e considerat activ si e readus in Finante.
+            accounts.Remove(acc);
             var reinvented = new FinanceService(paths, settings);
             reinvented.EnsureAccounts(accounts.Items);
             Assert.False(reinvented.Accounts.Any(a => a.Nickname == "RealAcc"),
                 "contul sters manual nu trebuie readaugat automat la pornire");
 
             reinvented.RestoreAllHidden();
+            accounts.Add("RealAcc", "parola", ""); // contul e din nou in lista
             var afterRestore = new FinanceService(paths, settings);
             afterRestore.EnsureAccounts(accounts.Items);
             Assert.Contains(afterRestore.Accounts, a => a.Nickname == "RealAcc");

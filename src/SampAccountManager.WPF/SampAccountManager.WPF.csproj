@@ -8,7 +8,7 @@
     <RootNamespace>SampAccountManager.WPF</RootNamespace>
     <AssemblyName>SampAccountManager</AssemblyName>
     <ApplicationTitle>SA-MP Account Manager</ApplicationTitle>
-    <Version>1.1.4</Version>
+    <Version>1.1.5</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Calea clientului Rust compilat; in CI se transmite cu -p:HeadlessExe=... -->
     <HeadlessExe Condition="'$(HeadlessExe)' == ''">$(MSBuildThisFileDirectory)..\SampHeadlessClient\target\release\samp_headless_client.exe</HeadlessExe>
