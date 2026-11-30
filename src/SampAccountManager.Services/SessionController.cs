@@ -51,6 +51,7 @@ public sealed class SessionController : IDisposable
     private DateTime _lastSignalWarnUtc;
     private bool _goldRequested;
     private bool _goldPending;
+    private bool _buylevelPending;
     private int _lastPaydayNudge = -1;
     private bool _idConfirmedFromStats;
     private DateTime? _statsRequestedAt;
@@ -315,6 +316,14 @@ public sealed class SessionController : IDisposable
                 Log($"GOLD: {gold:N0} (raportat de server)");
                 Changed?.Invoke(this);
             }
+            if (_buylevelPending && TryParseBuyLevel(text, out var level))
+            {
+                Level = level;
+                LastServerAckUtc = DateTime.UtcNow;
+                _buylevelPending = false;
+                Log($"BUYLEVEL: level {level} (raportat de server)");
+                Changed?.Invoke(this);
+            }
         }
         if (e.Event == "Online" && !_goldRequested)
         {
@@ -379,6 +388,9 @@ public sealed class SessionController : IDisposable
         if (reason.Contains("ban", StringComparison.OrdinalIgnoreCase) || err.Contains("ban", StringComparison.OrdinalIgnoreCase)) return false;
         if (err.Contains("respins", StringComparison.OrdinalIgnoreCase) || err.Contains("parola de server", StringComparison.OrdinalIgnoreCase)) return false;
         if (Machine.WasRejected || Machine.LastErrorCode is "ServerFull" or "ClosedByServer") return false;
+        // Nu reincercam automat daca a avut loc o eroare SSL a VPN-ului PIA:
+        // utilizatorul trebuie sa intervenga manual (Setari -> VPN -> Reseteaza reguli VPN).
+        if (err.Contains("SSL", StringComparison.OrdinalIgnoreCase) || err.Contains("ssl", StringComparison.OrdinalIgnoreCase)) return false;
         return true;
     }
 
@@ -427,6 +439,7 @@ public sealed class SessionController : IDisposable
         // B-Zone foloseste /stats; multi utilizatori scriu /status din obisnuinta.
         if (text.Equals("/status", StringComparison.OrdinalIgnoreCase)) text = "/stats";
         if (text.Equals("/stats", StringComparison.OrdinalIgnoreCase)) _goldPending = true;
+        if (text.Equals("/buylevel", StringComparison.OrdinalIgnoreCase)) _buylevelPending = true;
         _proc?.SendChat(text);
     }
 
@@ -535,6 +548,17 @@ public sealed class SessionController : IDisposable
         if (!double.TryParse(raw, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var d)) return false;
         value = (long)Math.Round(d);
+        return true;
+    }
+
+    private static bool TryParseBuyLevel(string text, out int level)
+    {
+        level = 0;
+        // Se așteaptă un mesaj de forma: "Level [38]" sau "Nivelul e 38" sau similar
+        var m = Regex.Match(text, @"\b(Nivel|Level)\s*\[\s*(\d+)\s*\]", RegexOptions.IgnoreCase);
+        if (!m.Success) return false;
+        if (!int.TryParse(m.Groups[2].Value, out var lvl)) return false;
+        level = lvl;
         return true;
     }
 

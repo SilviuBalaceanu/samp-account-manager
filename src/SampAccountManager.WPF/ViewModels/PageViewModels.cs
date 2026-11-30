@@ -37,6 +37,7 @@ public sealed class AccountsViewModel : ObservableObject
         ConnectCommand = new RelayCommand(Connect, () => Selected != null);
         DisconnectCommand = new RelayCommand(() => { if (Selected != null) _ = _s.Sessions.DisconnectAsync(Selected.Account.Id); }, () => Selected != null);
         ReconnectCommand = new RelayCommand(Reconnect, () => Selected != null);
+        StatsCommand = new RelayCommand(ShowStats, () => Selected != null);
         Reload();
     }
 
@@ -47,6 +48,7 @@ public sealed class AccountsViewModel : ObservableObject
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
     public ICommand ReconnectCommand { get; }
+    public ICommand StatsCommand { get; }
 
     public string Search { get => _search; set { if (Set(ref _search, value)) View.Refresh(); } }
 
@@ -142,6 +144,17 @@ public sealed class AccountsViewModel : ObservableObject
     }
 
     private void Reconnect() => RunSafe(ReconnectCore);
+
+    private void ShowStats()
+    {
+        if (Selected == null) return;
+        // Găsește controllerul sesiunii pentru contul selectat din lista sesiunilor active
+        SessionController? controller = null;
+        foreach (var sc in _s.Sessions.Sessions)
+            if (sc.AccountId == Selected.Account.Id) { controller = sc; break; }
+        if (controller == null) return;
+        controller.SendChat("/stats");
+    }
     private async Task ReconnectCore()
     {
         if (Selected == null) return;
