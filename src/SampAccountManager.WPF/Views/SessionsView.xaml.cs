@@ -16,7 +16,9 @@ public partial class SessionsView : UserControl
         // UserControl-ului (SessionsViewModel). Folosim DataContext-ul lui box,
         // altfel Enter nu trimitea nimic si utilizatorul credea ca serverul ignora comanda.
         if (box.DataContext is SessionRow row && row.SendChatCommand.CanExecute(null))
+        {
             row.SendChatCommand.Execute(null);
-        e.Handled = true;
+            e.Handled = true;
+        }
     }
 }

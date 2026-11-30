@@ -39,13 +39,13 @@ public sealed class PiaService
 
     /// <summary>Copie pentru cititori: lista interna e inlocuita la refresh, nu trebuie enumerata concurrent.</summary>
     public IReadOnlyList<PiaRegion> Regions { get { lock (_gate) return _regions.ToList(); } }
-    public bool IsAuthenticated => _token != null && DateTime.UtcNow < _tokenExpiresUtc;
+    public bool IsAuthenticated { get { lock (_gate) return _token != null && DateTime.UtcNow < _tokenExpiresUtc; } }
 
     /// <summary>Elimina o regiune din lista (de ex. una care nu functioneaza pe server). Persistent.</summary>
     public void HideRegion(string id)
     {
         if (string.IsNullOrWhiteSpace(id)) return;
-        var hidden = _settings.Settings.HiddenPiaRegionIds;
+        var hidden = _settings.Settings.HiddenPiaRegionIds ??= new List<string>();
         if (!hidden.Contains(id)) hidden.Add(id);
         _settings.Touch();
         lock (_gate) _regions = _regions.Where(r => r.Id != id).ToList();
@@ -54,7 +54,7 @@ public sealed class PiaService
     /// <summary>Readoaga toate regiunile eliminate (la urmatoarea incarcare se reiau de pe PIA).</summary>
     public void RestoreAllRegions()
     {
-        _settings.Settings.HiddenPiaRegionIds.Clear();
+        (_settings.Settings.HiddenPiaRegionIds ??= new List<string>()).Clear();
         _settings.Touch();
         lock (_gate) _regions = new List<PiaRegion>();
     }
@@ -140,7 +140,7 @@ public sealed class PiaService
                 ServerHostname = server.TryGetProperty("cn", out var cn) ? cn.GetString() ?? "" : "",
             });
         }
-        var hidden = _settings.Settings.HiddenPiaRegionIds;
+        var hidden = _settings.Settings.HiddenPiaRegionIds ??= new List<string>();
         list = list.Where(x => x.Id.Length > 0 && WireGuardConfigParser.IsIpv4(x.ServerIp) && x.ServerHostname.Length > 0 &&
                                !hidden.Contains(x.Id))
                    .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();

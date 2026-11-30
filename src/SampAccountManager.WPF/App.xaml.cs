@@ -47,7 +47,9 @@ public partial class App : Application
         if (ex == null) return;
         try
         {
-            var dir = Path.Combine(AppContext.BaseDirectory, "logs");
+            // In instalarea versionata, AppContext.BaseDirectory e versions\<v>\,
+            // care se sterge la update -> crash.log s-ar pierde. Scriem in radacina.
+            var dir = Path.Combine(InstallRoot ?? AppContext.BaseDirectory, "logs");
             Directory.CreateDirectory(dir);
             File.AppendAllText(Path.Combine(dir, "crash.log"),
                 $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {source}: {ex}\n---\n");

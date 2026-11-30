@@ -208,7 +208,8 @@ public sealed class SessionRow : ObservableObject
 
     private Account? FindAccount() => _s.Accounts.Items.FirstOrDefault(a => a.Id == Controller.AccountId);
 
-    private async void Connect()
+    private void Connect() => RunSafe(ConnectCore);
+    private async Task ConnectCore()
     {
         var a = FindAccount();
         if (a == null) return;
@@ -216,7 +217,8 @@ public sealed class SessionRow : ObservableObject
         if (err != null) System.Windows.MessageBox.Show(err, "Conectare", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
     }
 
-    private async void Reconnect()
+    private void Reconnect() => RunSafe(ReconnectCore);
+    private async Task ReconnectCore()
     {
         var a = FindAccount();
         if (a == null) return;

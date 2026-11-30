@@ -183,7 +183,13 @@ public sealed class SessionController : IDisposable
                 p.InvalidLine += l => Log("linie necunoscuta de la client: " + Trim(l));
                 // Exposed-ul poate fi livrat inainte de ultimele linii stdout: lasam
                 // 150 ms ca evenimentele (ban/rejected/Disconnected) sa ajunga in OnEvent.
-                p.Exited += () => _ = Task.Run(async () => { await Task.Delay(150); OnProcessExited(p); });
+                var exitedSid = SessionId;
+                var exitedGen = Interlocked.Read(ref _generation);
+                p.Exited += () => _ = Task.Run(async () =>
+                {
+                    await Task.Delay(150);
+                    OnProcessExited(p, exitedSid, exitedGen);
+                });
                 _proc = p;
                 p.Start();
                 // parola e decriptata doar aici si trimisa pe stdin; nu se logheaza
@@ -265,6 +271,11 @@ public sealed class SessionController : IDisposable
         if (e.Event == "ServerMessage")
         {
             var text = e.GetString("text") ?? "";
+            // Orice mesaj al serverului dupa /stats e dovada ca serverul proceseaza
+            // comenzile; nu doar blockul cu ID sau cel cu gold (alt format = reconectare
+            // controlata la 10 min fara motiv).
+            if (_statsRequestedAt != null && DateTime.UtcNow > _statsRequestedAt.Value)
+                LastServerAckUtc = DateTime.UtcNow;
             // /stats contine "*** Nick (ID) ***": ID-ul SA-MP real, nu indexul RakNet
             // din handshake. Il folosim pe acesta in interfata.
             if (!_idConfirmedFromStats)
@@ -320,13 +331,16 @@ public sealed class SessionController : IDisposable
         }
     }
 
-    private void OnProcessExited(HeadlessClientProcess p)
+    private void OnProcessExited(HeadlessClientProcess p, string sid, long generation)
     {
         bool schedule;
         bool skippedByPolicy;
         lock (_gate)
         {
-            if (!ReferenceEquals(p, _proc)) return;
+            // Un callback intarziat de la o sesiune oprita nu are voie sa omoare
+            // sesiunea noua pornita intre timp de reconectare.
+            if (!ReferenceEquals(p, _proc) || !string.Equals(sid, SessionId, StringComparison.Ordinal) ||
+                Interlocked.Read(ref _generation) != generation) return;
             var before = Machine.State;
             Machine.ProcessExited();
             if (before != Machine.State) Log($"Procesul clientului s-a oprit (stare: {Machine.State}).");
@@ -371,13 +385,14 @@ public sealed class SessionController : IDisposable
     private void ScheduleReconnect()
     {
         var s = _settings();
-        _reconnectAttempts++;
+        int attempt;
+        lock (_gate) attempt = ++_reconnectAttempts;
         // Intervalul e ales integral de utilizator (1..3600 s). Sub ~30 s serverul poate
         // vedea numele ca ocupat si respinge reconectarea, dar decizia ii apartine.
         var delay = TimeSpan.FromSeconds(Math.Max(1, s.ReconnectIntervalSeconds));
         _reconnectCts?.Cancel();
         var cts = _reconnectCts = new CancellationTokenSource();
-        ReconnectInfo = $"Reconectare {_reconnectAttempts}/{s.MaxReconnectAttempts} in {delay.TotalSeconds:0}s"
+        ReconnectInfo = $"Reconectare {attempt}/{s.MaxReconnectAttempts} in {delay.TotalSeconds:0}s"
             + (Machine.NameInUse ? " (numele e inca ocupat pe server; se reincearca)" : "");
         Log(ReconnectInfo);
         Changed?.Invoke(this);
@@ -385,11 +400,22 @@ public sealed class SessionController : IDisposable
         {
             try { await Task.Delay(delay, cts.Token); }
             catch (TaskCanceledException) { return; }
-            await StartAsync(Server);
+            var error = await StartAsync(Server);
+            if (error != null)
+            {
+                // FailStart nu trece prin OnProcessExited: fara aceasta re-armare,
+                // o singura eroare de VPN/retea oprea definitiv reconectarea.
+                Log("Reconectare esuata: " + error);
+                lock (_gate)
+                {
+                    if (_userStop || _reconnectAttempts >= Math.Max(0, _settings().MaxReconnectAttempts)) return;
+                }
+                ScheduleReconnect(); // incrementeaza propriul contor
+            }
         });
     }
 
-    public void ResetReconnectCounter() => _reconnectAttempts = 0;
+    public void ResetReconnectCounter() { lock (_gate) _reconnectAttempts = 0; }
 
     private static string Trim(string s) => s.Length > 200 ? s[..200] + "..." : s;
 
@@ -412,22 +438,24 @@ public sealed class SessionController : IDisposable
         if (!Machine.IsActive) return;
 
         var now = DateTime.Now;
+        var nowUtc = DateTime.UtcNow;
         var settings = _settings();
 
         // Heartbeat: la fiecare 10 s verificam daca serverul a trimis vreun mesaj real.
-        // Daca lipseste de mai mult de SignalTimeoutSeconds, reconectam (daca setarea e activa).
+        // Toate marcajele de aici sunt UTC; folosirea lui DateTime.Now introducea
+        // offsetul fusului orar si verificarea ajungea sa ruleze la fiecare secunda.
         if (settings.SignalWatchEnabled &&
             Machine.State is SessionState.SpawnConfirmed or SessionState.Online &&
-            now - _lastSignalCheckUtc >= TimeSpan.FromSeconds(10))
+            nowUtc - _lastSignalCheckUtc >= TimeSpan.FromSeconds(10))
         {
-            _lastSignalCheckUtc = now;
+            _lastSignalCheckUtc = nowUtc;
             var timeout = TimeSpan.FromSeconds(Math.Clamp(settings.SignalTimeoutSeconds, 15, 300));
             var last = LastServerSignalUtc ?? Machine.ConnectedAtUtc;
-            if (last != null && DateTime.UtcNow - last.Value > timeout &&
-                DateTime.UtcNow - _lastSignalWarnUtc > TimeSpan.FromMinutes(1))
+            if (last != null && nowUtc - last.Value > timeout &&
+                nowUtc - _lastSignalWarnUtc > TimeSpan.FromMinutes(1))
             {
-                _lastSignalWarnUtc = DateTime.UtcNow;
-                var quiet = (int)(DateTime.UtcNow - last.Value).TotalSeconds;
+                _lastSignalWarnUtc = nowUtc;
+                var quiet = (int)(nowUtc - last.Value).TotalSeconds;
                 Log($"Fara semnal de la server de {quiet} s (limita {timeout.TotalSeconds} s).");
                 if (settings.ReconnectEnabled) ReconnectFromWatchdog();
                 else Log("Reconectarea automata e oprita in Settings; se logheaza doar avertismentul.");

@@ -144,7 +144,7 @@ public static class WireGuardConfigParser
     {
         if (IsIpv4(host)) return new List<string> { host };
         if (DnsCache.TryGetValue(host, out var cached) && DateTime.UtcNow - cached.At < TimeSpan.FromMinutes(10))
-            return cached.Ips;
+            return cached.Ips.ToList();
         try
         {
             var ips = Dns.GetHostAddresses(host)
@@ -157,7 +157,7 @@ public static class WireGuardConfigParser
         }
         catch (Exception)
         {
-            return DnsCache.TryGetValue(host, out var stale) ? stale.Ips : new List<string>();
+            return DnsCache.TryGetValue(host, out var stale) ? stale.Ips.ToList() : new List<string>();
         }
     }
 }

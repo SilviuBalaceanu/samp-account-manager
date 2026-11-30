@@ -96,7 +96,9 @@ public static class WireGuardCrypto
     {
         var now = DateTimeOffset.UtcNow;
         var seconds = now.ToUnixTimeSeconds();
-        var nanos = (int)now.Ticks % 10_000_000 * 100;
+        // Ticks e pe 64 de biti: cast-ul la int inainte de modulo dadea valori
+        // negative/uriasе in campul TAI64N (handshake-ul putea fi respins).
+        var nanos = (int)(now.Ticks % TimeSpan.TicksPerSecond) * 100;
         if (seconds < lastUnixSeconds || (seconds == lastUnixSeconds && nanos <= lastNanos))
         {
             seconds = lastUnixSeconds;

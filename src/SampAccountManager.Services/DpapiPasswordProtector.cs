@@ -19,7 +19,17 @@ public sealed class DpapiPasswordProtector : IPasswordProtector
     public string Unprotect(string protectedValue)
     {
         if (string.IsNullOrEmpty(protectedValue)) return "";
-        var data = ProtectedData.Unprotect(Convert.FromBase64String(protectedValue), Entropy, DataProtectionScope.CurrentUser);
-        return Encoding.UTF8.GetString(data);
+        try
+        {
+            var data = ProtectedData.Unprotect(Convert.FromBase64String(protectedValue), Entropy, DataProtectionScope.CurrentUser);
+            return Encoding.UTF8.GetString(data);
+        }
+        catch (CryptographicException)
+        {
+            // Parola protejata de alt utilizator Windows (backup restaurat pe alt PC).
+            // Returnam gol in loc sa aruncam exceptie opaca la conectare.
+            return "";
+        }
+        catch (FormatException) { return ""; }
     }
 }

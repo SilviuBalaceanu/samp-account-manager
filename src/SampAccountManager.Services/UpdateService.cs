@@ -52,7 +52,7 @@ public sealed class UpdateService
     }
 
     /// <summary>True doar in instalare: launcherul + current.txt trebuie sa existe langa folderul radacina.</summary>
-    public bool IsInstalled => File.Exists(Path.Combine(_paths.Root, VersionFile));
+    public bool IsInstalled => File.Exists(Path.Combine(_paths.Root, VersionFile)) && File.Exists(LauncherPath);
 
     public string CurrentVersionText => _currentVersionText;
     public string VersionsDir => Path.Combine(_paths.Root, "versions");
@@ -115,9 +115,11 @@ public sealed class UpdateService
                     var url = a.TryGetProperty("browser_download_url", out var u) && u.ValueKind == JsonValueKind.String
                         ? u.GetString() ?? "" : "";
                     if (url.Length == 0) continue;
-                    var bytes = a.TryGetProperty("size", out var z) && z.ValueKind == JsonValueKind.Number ? z.GetInt64() : 0;
+                    var bytes = a.TryGetProperty("size", out var z) && z.ValueKind == JsonValueKind.Number &&
+                                z.TryGetInt64(out var assetSize) ? assetSize : 0;
                     if (name.Equals("checksums.txt", StringComparison.OrdinalIgnoreCase)) checksum = url;
-                    else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && (download == null || bytes > size))
+                    else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+                             (download == null || (bytes > 0 && bytes > size)))
                     {
                         download = url;
                         size = bytes;

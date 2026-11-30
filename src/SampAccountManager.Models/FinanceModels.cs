@@ -52,4 +52,6 @@ public sealed class FinanceData
     public bool RepairDone { get; set; }
     /// <summary>Conturi sterse manual din Finante; nu mai sunt re-adaugate automat.</summary>
     public HashSet<Guid> HiddenAccountIds { get; set; } = new();
+    /// <summary>Nickname-uri sterse manual (pentru importul din loguri, unde Guid-ul e gol).</summary>
+    public HashSet<string> HiddenNicknames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

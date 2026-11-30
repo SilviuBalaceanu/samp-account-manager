@@ -55,11 +55,16 @@ public sealed class AppServices
         if (removed.Count > 0) AddActivity("Versiuni vechi sterse: " + string.Join(", ", removed));
     }
 
+    private bool _disposed;
     public void Dispose()
     {
+        if (_disposed) return; // App.OnExit si fereastra pot chema ambele Dispose()
+        _disposed = true;
         Sessions.Dispose();
         Vpn.Dispose();
         Finance.Save();
+        if (VpnProfiles.Dirty) VpnProfiles.Save();
+        Notes.Save();
     }
 
     public void AddActivity(string text)

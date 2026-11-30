@@ -31,6 +31,11 @@ public static class JsonFileStore
                 {
                     Thread.Sleep(100 * (attempt + 1));
                 }
+                catch (IOException)
+                {
+                    // Un lock persistent (antivirus/backup) nu trebuie sa opreasca aplicatia.
+                    return fallback();
+                }
             }
         }
     }

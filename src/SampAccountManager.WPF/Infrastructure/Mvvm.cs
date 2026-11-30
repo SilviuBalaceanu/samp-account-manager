@@ -23,6 +23,14 @@ public abstract class ObservableObject : INotifyPropertyChanged
 
     protected void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    /// <summary>Executa o actiune async fara a lasa exceptiile sa ajunga ca
+    /// UnhandledException pe dispatcher (async void / fire-and-forget).</summary>
+    protected async void RunSafe(Func<Task> action, Action<Exception>? onError = null)
+    {
+        try { await action(); }
+        catch (Exception ex) { onError?.Invoke(ex); }
+    }
 }
 
 public sealed class RelayCommand : ICommand
@@ -65,7 +73,13 @@ public static class UiThread
 public sealed class StateBrushConverter : IValueConverter
 {
     private static SolidColorBrush B(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-    private static readonly Brush Good = B("#3DD68C"), Warn = B("#F5B94A"), Bad = B("#FF6B6B"), Muted = B("#8A93A6"), Info = B("#6C8CFF");
+    private static readonly SolidColorBrush Good = B("#3DD68C"), Warn = B("#F5B94A"), Bad = B("#FF6B6B"), Muted = B("#8A93A6"), Info = B("#6C8CFF");
+    static StateBrushConverter()
+    {
+        // Brush-urile partajate intre elemente trebuie inghetate: altfel o
+        // modificare pe un element se propaga la toate si nu sunt thread-safe.
+        Good.Freeze(); Warn.Freeze(); Bad.Freeze(); Muted.Freeze(); Info.Freeze();
+    }
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
         value is SessionState s

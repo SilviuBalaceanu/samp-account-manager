@@ -19,13 +19,27 @@ public sealed class BackupService
 
     public string CreateBackup(string? targetZip = null)
     {
-        var path = targetZip ?? Path.Combine(_paths.BackupsDir, $"backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        var path = targetZip ?? Path.Combine(_paths.BackupsDir, $"backup-{DateTime.Now:yyyyMMdd-HHmmss-fff}.zip");
         if (File.Exists(path)) File.Delete(path);
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
         foreach (var name in DataFiles)
         {
             var file = Path.Combine(_paths.DataDir, name);
-            if (File.Exists(file)) zip.CreateEntryFromFile(file, name);
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(file))
+                    {
+                        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        var entry = zip.CreateEntry(name);
+                        using var dest = entry.Open();
+                        stream.CopyTo(dest);
+                    }
+                    break;
+                }
+                catch (IOException) when (attempt < 2) { System.Threading.Thread.Sleep(100); }
+            }
         }
         return path;
     }
@@ -38,7 +52,7 @@ public sealed class BackupService
             if (!zip.Entries.Any(e => DataFiles.Contains(e.Name, StringComparer.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Arhiva nu contine fisiere de date valide.");
         }
-        CreateBackup(Path.Combine(_paths.BackupsDir, $"pre-restore-{DateTime.Now:yyyyMMdd-HHmmss}.zip"));
+        CreateBackup(Path.Combine(_paths.BackupsDir, $"pre-restore-{DateTime.Now:yyyyMMdd-HHmmss-fff}.zip"));
         using var z = ZipFile.OpenRead(zipPath);
         foreach (var e in z.Entries)
         {

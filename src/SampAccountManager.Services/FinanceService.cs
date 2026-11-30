@@ -28,8 +28,11 @@ public sealed class FinanceService
         _data = JsonFileStore.Load(_paths.FinanceFile, () => new FinanceData());
         if (_data.Accounts == null) _data.Accounts = new List<AccountFinance>();
         if (_data.Recent == null) _data.Recent = new List<PaydayRecord>();
-        if (_data.ArchivedKeys == null) _data.ArchivedKeys = new HashSet<string>();
+        if (_data.ArchivedKeys == null) _data.ArchivedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        else _data.ArchivedKeys = new HashSet<string>(_data.ArchivedKeys, StringComparer.OrdinalIgnoreCase);
         if (_data.HiddenAccountIds == null) _data.HiddenAccountIds = new HashSet<Guid>();
+        if (_data.HiddenNicknames == null) _data.HiddenNicknames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        else _data.HiddenNicknames = new HashSet<string>(_data.HiddenNicknames, StringComparer.OrdinalIgnoreCase);
         // Initializam totalurile cumulative DIN datele existente inainte de orice import:
         // altfel inregistrarile deja prezente ar fi contabilizate de doua ori.
         MigrateLifetime();
@@ -131,9 +134,15 @@ public sealed class FinanceService
             _data = JsonFileStore.Load(_paths.FinanceFile, () => new FinanceData());
             if (_data.Accounts == null) _data.Accounts = new List<AccountFinance>();
             if (_data.Recent == null) _data.Recent = new List<PaydayRecord>();
-            if (_data.ArchivedKeys == null) _data.ArchivedKeys = new HashSet<string>();
+            if (_data.ArchivedKeys == null) _data.ArchivedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            else _data.ArchivedKeys = new HashSet<string>(_data.ArchivedKeys, StringComparer.OrdinalIgnoreCase);
             if (_data.HiddenAccountIds == null) _data.HiddenAccountIds = new HashSet<Guid>();
+            if (_data.HiddenNicknames == null) _data.HiddenNicknames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            else _data.HiddenNicknames = new HashSet<string>(_data.HiddenNicknames, StringComparer.OrdinalIgnoreCase);
             _pending.Clear();
+            MigrateLifetime();
+            Normalize();
+            RefreshLastBalances();
         }
         Changed?.Invoke();
     }
@@ -163,6 +172,7 @@ public sealed class FinanceService
             var entry = _data.Accounts.FirstOrDefault(a => a.AccountId == accountId);
             if (entry == null) return;
             _data.HiddenAccountIds.Add(accountId);
+            _data.HiddenNicknames.Add(entry.Nickname);
             _data.Accounts.Remove(entry);
             _data.Recent.RemoveAll(r => r.AccountId == accountId ||
                 r.Nickname.Equals(entry.Nickname, StringComparison.OrdinalIgnoreCase));
@@ -176,7 +186,7 @@ public sealed class FinanceService
     /// <summary>Readauga toate conturile sterse manual (fara a readuga banii vechi din loguri).</summary>
     public void RestoreAllHidden()
     {
-        lock (_gate) _data.HiddenAccountIds.Clear();
+        lock (_gate) { _data.HiddenAccountIds.Clear(); _data.HiddenNicknames.Clear(); }
         Save();
         Changed?.Invoke();
     }
@@ -322,6 +332,11 @@ public sealed class FinanceService
                 if (dedupe) return;
                 _data.Recent.Remove(old); // inlocuim varianta veche a aceleiasi ore
             }
+            // Conturile sterse manual nu trebuie sa reapara din loguri / import.
+            if (_data.HiddenAccountIds.Contains(record.AccountId) ||
+                _data.HiddenNicknames.Contains(record.Nickname))
+                return;
+
             var known = record.AccountId == Guid.Empty ? null
                 : _data.Accounts.FirstOrDefault(a => a.AccountId == record.AccountId);
             if (known == null)
@@ -335,7 +350,8 @@ public sealed class FinanceService
             else
             {
                 if (known.Nickname.Length == 0) known.Nickname = record.Nickname;
-                if (record.AccountId != Guid.Empty) known.AccountId = record.AccountId;
+                // Nu suprascriem un Guid valid: astfel evitam AccountId-uri duplicate.
+                if (known.AccountId == Guid.Empty && record.AccountId != Guid.Empty) known.AccountId = record.AccountId;
             }
 
             // Totalul cumulativ se mareste o singura data pe ora/cont. La inlocuirea
@@ -374,7 +390,11 @@ public sealed class FinanceService
         value = 0;
         var m = Regex.Match(text, Regex.Escape(label) + @"\s*:\s*(-?[\d,\.]+)\$", RegexOptions.IgnoreCase);
         if (!m.Success) return false;
-        var raw = m.Groups[1].Value.Replace(",", "");
+        var token = m.Groups[1].Value;
+        // 1,234.56$ (US) vs 1.234,56$ (EU): separatorul zecimal e ultimul gasit.
+        var lastComma = token.LastIndexOf(',');
+        var lastDot = token.LastIndexOf('.');
+        var raw = lastComma > lastDot ? token.Replace(".", "").Replace(',', '.') : token.Replace(",", "");
         if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
         {
             value = (long)Math.Round(d);

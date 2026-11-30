@@ -27,22 +27,21 @@ public partial class MainWindow : Window
             if (r == MessageBoxResult.Cancel) { e.Cancel = true; return; }
             if (r == MessageBoxResult.Yes)
             {
-                try { _vm.Services.Settings.Save(); _vm.Services.Accounts.Save(); _vm.Services.Servers.Save(); }
+                try
+                {
+                    _vm.Services.Settings.Save();
+                    _vm.Services.Accounts.Save();
+                    _vm.Services.Servers.Save();
+                    _vm.Services.VpnProfiles.Save();
+                }
                 catch (Exception ex) { MessageBox.Show("Salvarea a esuat: " + ex.Message, "Inchidere", MessageBoxButton.OK, MessageBoxImage.Warning); }
             }
         }
-        // Oprim curat sesiunile inainte de inchidere, dar NU anulam Close():
-        // utilizatorul trebuie sa inchida aplicatia dintr-o singura apasare pe X.
-        // Curatena e limitata la 6 s (StopAsync forteaza kill-ul dupa acest timp).
+        // Nu anulam Close(): utilizatorul inchide dintr-o singura apasare.
+        // Curatenia sesiunilor si demontarea tunelurilor se fac in App.OnExit ->
+        // Services.Dispose(). Un .Wait() aici ar bloca dispatcherul si ar
+        // deadlocka continuarile async, cu 6 s de inghet la inchidere.
         _closing = true;
-        IsEnabled = false;
-        try
-        {
-            var all = _vm.Services.Sessions.DisconnectAllAsync();
-            all.Wait(TimeSpan.FromSeconds(6));
-        }
-        catch { }
-        try { _vm.Services.Sessions.Dispose(); } catch { }
         base.OnClosing(e);
     }
 }

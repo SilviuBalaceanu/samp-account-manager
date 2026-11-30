@@ -20,7 +20,7 @@ public static class HeadlessEventParser
             {
                 Event = name.GetString() ?? "",
                 SessionId = root.TryGetProperty("sessionId", out var sid) && sid.ValueKind == JsonValueKind.String ? sid.GetString() ?? "" : "",
-                Ts = root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.Number ? ts.GetInt64() : 0,
+                Ts = root.TryGetProperty("ts", out var ts) && ts.ValueKind == JsonValueKind.Number && ts.TryGetInt64(out var t) ? t : 0,
             };
             if (root.TryGetProperty("data", out var data)) e.Data = data.Clone();
             ev = e;

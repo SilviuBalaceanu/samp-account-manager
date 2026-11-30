@@ -14,6 +14,7 @@ public sealed class SessionManager : IDisposable
     private readonly FinanceService _finance;
     private readonly Dictionary<Guid, SessionController> _sessions = new();
     private readonly object _gate = new();
+    private readonly HashSet<Guid> _connecting = new();
 
     public event Action<SessionController>? SessionChanged;
     public event Action<SessionController, string>? SessionLog;
@@ -58,12 +59,20 @@ public sealed class SessionManager : IDisposable
             if (_sessions.Values.Any(s => s.Machine.IsActive &&
                     (s.AccountId == account.Id || s.Nickname.Equals(account.Nickname, StringComparison.OrdinalIgnoreCase))))
                 return $"Contul {account.Nickname} are deja o sesiune activa; deconecteaza-l intai.";
+            // Rezervam contul pana la finalizarea StartAsync (care e async): fara
+            // aceasta rezervare doua click-uri rapide porneau doua tuneluri/VPN.
+            if (!_connecting.Add(account.Id))
+                return $"Contul {account.Nickname} e deja in curs de conectare.";
         }
-        var session = GetOrCreate(account, server);
-        session.ResetReconnectCounter();
-        var err = await session.StartAsync(server);
-        if (err == null) _accounts.MarkUsed(account);
-        return err;
+        try
+        {
+            var session = GetOrCreate(account, server);
+            session.ResetReconnectCounter();
+            var err = await session.StartAsync(server);
+            if (err == null) _accounts.MarkUsed(account);
+            return err;
+        }
+        finally { lock (_gate) _connecting.Remove(account.Id); }
     }
 
     public Task DisconnectAsync(Guid accountId)

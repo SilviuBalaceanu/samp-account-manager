@@ -125,7 +125,8 @@ public sealed class AccountsViewModel : ObservableObject
         _shell.Dashboard.Refresh();
     }
 
-    private async void Connect()
+    private void Connect() => RunSafe(ConnectCore);
+    private async Task ConnectCore()
     {
         if (Selected == null) return;
         var server = _shell.EffectiveServer;
@@ -140,7 +141,8 @@ public sealed class AccountsViewModel : ObservableObject
         }
     }
 
-    private async void Reconnect()
+    private void Reconnect() => RunSafe(ReconnectCore);
+    private async Task ReconnectCore()
     {
         if (Selected == null) return;
         var server = _shell.EffectiveServer;
@@ -255,7 +257,8 @@ public sealed class ServersViewModel : ObservableObject
     public async Task RefreshOneAsync(ServerRow row)
     {
         await ServerQueryService.RefreshAsync(row.Server);
-        UiThread.Post(() => { row.Refresh(); _s.Servers.Persist(); _shell.Dashboard.Refresh(); });
+        _s.Servers.Persist(); // I/O pe thread-ul de fundal, nu pe dispatcher
+        UiThread.Post(() => { row.Refresh(); _shell.Dashboard.Refresh(); });
     }
 
     public async Task RefreshAllAsync()
@@ -283,9 +286,9 @@ public sealed class SessionsViewModel : ObservableObject
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => { foreach (var r in Rows) r.Tick(); };
         _timer.Start();
-        DisconnectAllCommand = new RelayCommand(async () => await _s.Sessions.DisconnectAllAsync());
-        ConnectAllCommand = new RelayCommand(async () => await BulkAsync(false), () => !_bulkRunning);
-        ReconnectAllCommand = new RelayCommand(async () => await BulkAsync(true), () => !_bulkRunning);
+        DisconnectAllCommand = new RelayCommand(() => RunSafe(() => _s.Sessions.DisconnectAllAsync()));
+        ConnectAllCommand = new RelayCommand(() => RunSafe(() => BulkAsync(false)), () => !_bulkRunning);
+        ReconnectAllCommand = new RelayCommand(() => RunSafe(() => BulkAsync(true)), () => !_bulkRunning);
     }
 
     public ICommand DisconnectAllCommand { get; }
@@ -680,7 +683,8 @@ public sealed class SettingsViewModel : ObservableObject
         get => M.PiaUsername;
         set { if (M.PiaUsername == value) return; M.PiaUsername = value; _s.Settings.Touch(); OnPropertyChanged(); }
     }
-    public string PiaPassword { get; set; } = "";
+    private string _piaPassword = "";
+    public string PiaPassword { get => _piaPassword; set => Set(ref _piaPassword, value); }
     public string PiaStatus { get => _piaStatus; set => Set(ref _piaStatus, value); }
     private string _piaStatus = "";
     public string PiaRegionCount => _s.Pia.Regions.Count == 0 ? "regiuni incarcate: 0" : $"regiuni incarcate: {_s.Pia.Regions.Count}";
@@ -722,7 +726,8 @@ public sealed class SettingsViewModel : ObservableObject
                      nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts),
                      nameof(SignalWatchEnabled), nameof(SignalTimeoutSeconds), nameof(RetryWhenServerFull),
                      nameof(PiaUsername), nameof(PiaRegionCount),
-                     nameof(CurrentVersion), nameof(UpdateMode), nameof(UpdateStatus), nameof(UpdateInstalled), nameof(LastUpdateCheckText) })
+                     nameof(CurrentVersion), nameof(UpdateMode), nameof(UpdateStatus), nameof(UpdateInstalled),
+                     nameof(LastUpdateCheckText), nameof(UpdateAvailable), nameof(AvailableVersionText), nameof(AvailableNotes) })
             OnPropertyChanged(n);
     }
 
@@ -739,7 +744,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         try
         {
-            _s.Settings.Save(); _s.Accounts.Save(); _s.Servers.Save();
+            _s.Settings.Save(); _s.Accounts.Save(); _s.Servers.Save(); _s.VpnProfiles.Save();
             Status = "Salvat la " + DateTime.Now.ToString("HH:mm:ss");
         }
         catch (Exception ex) { Status = "Salvare esuata: " + ex.Message; }

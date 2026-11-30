@@ -41,6 +41,7 @@ public sealed class WireGuardTunnel : IDisposable
     private byte[] _hash = Array.Empty<byte>();
     private byte[]? _sendKey, _receiveKey;
     private ulong _sendCounter, _receiveCounter;
+    private bool _receivedAny;
     private long _taiSeconds;
     private int _taiNanos;
     private DateTime _lastHandshake = DateTime.MinValue, _lastHandshakeSent = DateTime.MinValue,
@@ -238,6 +239,7 @@ public sealed class WireGuardTunnel : IDisposable
             _receiveKey = receive;
             _sendCounter = 0;
             _receiveCounter = 0;
+            _receivedAny = false;
             _serverIndex = BinaryPrimitives.ReadUInt32LittleEndian(msg.AsSpan(4, 4));
             _lastHandshake = DateTime.UtcNow;
             _ready = true;
@@ -317,7 +319,8 @@ public sealed class WireGuardTunnel : IDisposable
             _o.Log("WireGuard: serverul a cerut cookie (mac2); raspunsul e ignorat.");
             return;
         }
-        if (msg[0] != 4 || msg.Length < 32) return;
+        // Transportul cu payload gol (keepalive) are doar headerul de 16 octeti.
+        if (msg[0] != 4 || msg.Length < 16) return;
 
         var receiverIndex = BinaryPrimitives.ReadUInt32LittleEndian(msg.AsSpan(4, 4));
         if (receiverIndex != _ourIndex) return;
@@ -325,10 +328,11 @@ public sealed class WireGuardTunnel : IDisposable
         byte[]? key;
         ulong last;
         lock (_gate) { key = _receiveKey; last = _receiveCounter; }
-        if (key == null || counter <= last) return;
+        // Primul pachet are counter = 0: _receivedAny il deosebeste de "niciun pachet".
+        if (key == null || (_receivedAny && counter <= last)) return;
         var plain = WireGuardCrypto.AeadDecrypt(key, counter, msg.AsSpan(16).ToArray(), Array.Empty<byte>());
         if (plain == null) return;
-        lock (_gate) _receiveCounter = counter;
+        lock (_gate) { _receiveCounter = counter; _receivedAny = true; }
         _lastReceived = DateTime.UtcNow;
         WriteToWintun(plain);
     }
