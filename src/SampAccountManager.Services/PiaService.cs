@@ -25,7 +25,8 @@ public sealed class PiaService
     private readonly HttpClient _meta = new();
     private readonly object _gate = new();
     private readonly SemaphoreSlim _piaGate = new(1, 1);
-    private DateTime _lastAddKeyUtc = DateTime.MinValue;
+    private DateTime _lastPiaCallUtc = DateTime.MinValue;
+    private DateTime _throttledUntilUtc = DateTime.MinValue;
     private string? _token;
     private DateTime _tokenExpiresUtc;
     private List<PiaRegion> _regions = new();
@@ -61,6 +62,18 @@ public sealed class PiaService
         lock (_gate) _regions = new List<PiaRegion>();
     }
 
+    /// <summary>Respecta pauza minima intre ORICE apel PIA si perioada de cooldown
+    /// dupa un 429. Se cheama doar cu _piaGate detinut.</summary>
+    private async Task WaitForPiaSlotAsync()
+    {
+        var now = DateTime.UtcNow;
+        var until = _throttledUntilUtc > now ? _throttledUntilUtc : now;
+        var spacing = _lastPiaCallUtc == DateTime.MinValue ? DateTime.MinValue : _lastPiaCallUtc.AddMilliseconds(1200);
+        if (spacing > until) until = spacing;
+        if (until > now) await Task.Delay(until - now);
+        _lastPiaCallUtc = DateTime.UtcNow;
+    }
+
     /// <summary>Parola goala = pastreaza parola deja salvata.</summary>
     public void ConfigureCredentials(string username, string? password)
     {
@@ -79,6 +92,14 @@ public sealed class PiaService
 
     private async Task<string> GetTokenAsync(bool force = false)
     {
+        await _piaGate.WaitAsync();
+        try { return await GetTokenCoreAsync(force); }
+        finally { _piaGate.Release(); }
+    }
+
+    /// <summary>Fara _piaGate: se cheama din GenerateConfigAsync care detine deja semaphore-ul.</summary>
+    private async Task<string> GetTokenCoreAsync(bool force)
+    {
         lock (_gate)
         {
             if (!force && _token != null && DateTime.UtcNow < _tokenExpiresUtc) return _token;
@@ -93,14 +114,13 @@ public sealed class PiaService
             new KeyValuePair<string, string>("username", s.PiaUsername),
             new KeyValuePair<string, string>("password", password),
         });
-        // /token e de asemenea rate-limitat; serializam si aici, cu retry la 429/5xx.
-        await _piaGate.WaitAsync();
-        try
+        // /token e de asemenea rate-limitat: retry la 429/5xx cu cooldown.
         {
             string body = "";
             string? token = null;
             for (var attempt = 0; attempt < 4; attempt++)
             {
+                await WaitForPiaSlotAsync();
                 using var response = await _meta.PostAsync(MetaBase + "/token", content);
                 body = await response.Content.ReadAsStringAsync();
                 if (response.IsSuccessStatusCode)
@@ -111,7 +131,8 @@ public sealed class PiaService
                 }
                 var code = (int)response.StatusCode;
                 var retry = response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero;
-                var delay = retry > TimeSpan.Zero ? retry : code == 429 ? TimeSpan.FromSeconds(3 + attempt * 3) : TimeSpan.FromMilliseconds(300);
+                var delay = retry > TimeSpan.Zero ? retry : code == 429 ? TimeSpan.FromSeconds(10 + attempt * 5) : TimeSpan.FromMilliseconds(300);
+                if (code == 429) _throttledUntilUtc = DateTime.UtcNow.Add(delay);
                 if (attempt == 3 || ((code is not (401 or 403 or 429)) && code < 500))
                     throw new InvalidOperationException($"PIA a refuzat autentificarea ({code}): {Trim(body)}");
                 await Task.Delay(delay);
@@ -126,7 +147,6 @@ public sealed class PiaService
             }
             return token;
         }
-        finally { _piaGate.Release(); }
     }
 
     public async Task<List<PiaRegion>> GetRegionsAsync(bool force = false)
@@ -190,22 +210,29 @@ public sealed class PiaService
             using var handler = new SocketsHttpHandler { ConnectCallback = (ctx, ct) => ConnectToServerAsync(region.ServerIp, ct) };
             handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, _, _) => ValidatePiaCertificate(cert, region.ServerHostname);
             using var http = new HttpClient(handler);
-            for (var attempt = 0; attempt < 4; attempt++)
+            var needFreshToken = false;
+            for (var attempt = 0; attempt < 5; attempt++)
             {
-                var wait = TimeSpan.FromMilliseconds(1200) - (DateTime.UtcNow - _lastAddKeyUtc);
-                if (wait > TimeSpan.Zero) await Task.Delay(wait);
-                var currentToken = attempt == 0 ? token : await GetTokenAsync(force: true);
-                var url = $"https://{region.ServerHostname}:{WireGuardPort}/addKey?pt={Uri.EscapeDataString(currentToken)}&pubkey={Uri.EscapeDataString(publicKey)}";
+                // Nu reimprospatam tokenul la fiecare incercare: fiecare /token
+                // era inca un apel care alimenta rate-limit-ul PIA.
+                if (needFreshToken)
+                {
+                    needFreshToken = false;
+                    token = await GetTokenCoreAsync(force: true); // _piaGate e deja detinut
+                }
+                await WaitForPiaSlotAsync();
+                var url = $"https://{region.ServerHostname}:{WireGuardPort}/addKey?pt={Uri.EscapeDataString(token)}&pubkey={Uri.EscapeDataString(publicKey)}";
                 using var response = await http.GetAsync(url);
                 body = await response.Content.ReadAsStringAsync();
-                _lastAddKeyUtc = DateTime.UtcNow;
                 if (response.IsSuccessStatusCode) break;
                 var code = (int)response.StatusCode;
+                if (code is 401 or 403) needFreshToken = true;
                 var retryAfter = response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero;
-                var delay = retryAfter > TimeSpan.Zero ? retryAfter : code == 429 ? TimeSpan.FromSeconds(3 + attempt * 2) : TimeSpan.Zero;
-                if (attempt < 3 && ((code is 401 or 403 or 429) || code >= 500))
+                var delay = retryAfter > TimeSpan.Zero ? retryAfter : code == 429 ? TimeSpan.FromSeconds(10 + attempt * 5) : TimeSpan.FromMilliseconds(300);
+                if (code == 429) _throttledUntilUtc = DateTime.UtcNow.Add(delay);
+                if (attempt < 4 && ((code is 401 or 403 or 429) || code >= 500))
                 {
-                    await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(300));
+                    await Task.Delay(delay);
                     continue;
                 }
                 throw new InvalidOperationException($"PIA WireGuard a refuzat cheia ({code}): {Trim(body)}");
