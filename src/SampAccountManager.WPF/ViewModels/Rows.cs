@@ -23,10 +23,15 @@ public sealed class AccountRow : ObservableObject
     public Account Account { get; }
     private SessionState _state = SessionState.Offline;
 
-    public AccountRow(Account a, AppServices? services = null) { Account = a; _services = services; }
+    public AccountRow(Account a, AppServices? services = null) { Account = a; _services = services; 
+        StatsCommand = new RelayCommand(ShowStats, () => _services != null);
+        BuyLevelCommand = new RelayCommand(ShowBuyLevel, () => _services != null);
+    }
 
     public string Nickname => Account.Nickname;
     public string Notes => Account.Notes;
+    public ICommand StatsCommand { get; }
+    public ICommand BuyLevelCommand { get; }
     public string VpnText
     {
         get
@@ -47,6 +52,26 @@ public sealed class AccountRow : ObservableObject
         OnPropertyChanged(nameof(Notes));
         OnPropertyChanged(nameof(VpnText));
         OnPropertyChanged(nameof(LastUsedText));
+    }
+
+    private void ShowStats()
+    {
+        if (_services == null) return;
+        SessionController? controller = null;
+        foreach (var sc in _services.Sessions.Sessions)
+            if (sc.AccountId == Account.Id) { controller = sc; break; }
+        if (controller == null) return;
+        controller.SendChat("/stats");
+    }
+
+    private void ShowBuyLevel()
+    {
+        if (_services == null) return;
+        SessionController? controller = null;
+        foreach (var sc in _services.Sessions.Sessions)
+            if (sc.AccountId == Account.Id) { controller = sc; break; }
+        if (controller == null) return;
+        controller.SendChat("/buylevel");
     }
 }
 
@@ -91,6 +116,8 @@ public sealed class SessionRow : ObservableObject
         ReconnectCommand = new RelayCommand(Reconnect, () => Controller.Machine.State != SessionState.Disconnecting);
         SendChatCommand = new RelayCommand(SendChat, () => Controller.Machine.IsActive);
         RefreshGoldCommand = new RelayCommand(() => Controller.RequestGold(), () => Controller.Machine.IsActive);
+        StatsCommand = new RelayCommand(() => Controller.SendChat("/stats"), () => Controller.Machine.IsActive);
+        BuyLevelCommand = new RelayCommand(() => Controller.SendChat("/buylevel"), () => Controller.Machine.IsActive);
     }
 
     public ICommand ConnectCommand { get; }
@@ -98,6 +125,8 @@ public sealed class SessionRow : ObservableObject
     public ICommand ReconnectCommand { get; }
     public ICommand SendChatCommand { get; }
     public ICommand RefreshGoldCommand { get; }
+    public ICommand StatsCommand { get; }
+    public ICommand BuyLevelCommand { get; }
 
     private string _chatText = "";
     public string ChatText { get => _chatText; set => Set(ref _chatText, value); }
@@ -192,6 +221,8 @@ public sealed class SessionRow : ObservableObject
         ((RelayCommand)ReconnectCommand).Raise();
         ((RelayCommand)SendChatCommand).Raise();
         ((RelayCommand)RefreshGoldCommand).Raise();
+        ((RelayCommand)StatsCommand).Raise();
+        ((RelayCommand)BuyLevelCommand).Raise();
     }
 
     public void Tick()

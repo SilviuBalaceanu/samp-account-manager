@@ -10,6 +10,6 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\SampAccountManager.WPF\Resources\logo.ico</ApplicationIcon>
     <ApplicationTitle>SA-MP Account Manager</ApplicationTitle>
-    <Version>1.1.8</Version>
+    <Version>1.1.9</Version>
   </PropertyGroup>
 </Project>
