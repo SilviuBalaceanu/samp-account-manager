@@ -141,19 +141,46 @@ public sealed class UpdateService
 
     public async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, string.Format(ApiTemplate, _repo));
-        req.Headers.UserAgent.Add(new ProductInfoHeaderValue("SampAccountManager", _currentVersionText));
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        using var resp = await _http.SendAsync(req, ct);
-        resp.EnsureSuccessStatusCode();
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        var info = ParseRelease(body);
+        // GitHub API poate returna 403 (rate limit) pentru cereri neautentificate.
+        // Incercam de 3 ori cu backoff exponențial inainte de a renunta.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, string.Format(ApiTemplate, _repo));
+                req.Headers.UserAgent.Add(new ProductInfoHeaderValue("SampAccountManager", _currentVersionText));
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+                using var resp = await _http.SendAsync(req, ct);
 
-        var s = _settings.Settings;
-        s.LastUpdateCheckUtc = DateTime.UtcNow;
-        if (info != null) s.LastUpdateVersion = info.Version.ToString();
-        _settings.Touch();
-        return info;
+                if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden ||
+                    resp.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+                {
+                    // Rate limit: asteptam si incercam din nou
+                    var retryAfter = resp.Headers.RetryAfter?.Delta;
+                    var wait = retryAfter.HasValue && retryAfter.Value > TimeSpan.Zero
+                        ? retryAfter.Value
+                        : TimeSpan.FromSeconds(Math.Pow(2, attempt + 1) * 2);
+                    if (attempt < 2) { await Task.Delay(wait, ct); continue; }
+                    throw new HttpRequestException($"GitHub API a limitat cererile (HTTP {(int)resp.StatusCode}). Incearca din nou mai tarziu.");
+                }
+
+                resp.EnsureSuccessStatusCode();
+                var body = await resp.Content.ReadAsStringAsync(ct);
+                var info = ParseRelease(body);
+
+                var s = _settings.Settings;
+                s.LastUpdateCheckUtc = DateTime.UtcNow;
+                if (info != null) s.LastUpdateVersion = info.Version.ToString();
+                _settings.Touch();
+                return info;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (HttpRequestException) when (attempt < 2)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt + 1)), ct);
+            }
+        }
+        return null;
     }
 
     // --------------------------------------------------------------- download

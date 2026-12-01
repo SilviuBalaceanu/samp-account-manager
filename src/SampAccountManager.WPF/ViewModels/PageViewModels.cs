@@ -548,7 +548,12 @@ public sealed class SettingsViewModel : ObservableObject
 
     private async Task CheckUpdateAsync(bool quiet)
     {
-        if (_updateBusy || !_s.Updates.IsInstalled) return;
+        if (_updateBusy) return;
+        if (!_s.Updates.IsInstalled)
+        {
+            if (!quiet) UpdateStatus = "Update-ul automat e disponibil doar in instalare (ruleaza setup-ul).";
+            return;
+        }
         _updateBusy = true;
         var autoInstall = false;
         RaiseUpdateCommands();
@@ -577,7 +582,10 @@ public sealed class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (!quiet) UpdateStatus = "Eroare la verificare: " + ex.Message;
+            var msg = ex.Message;
+            if (msg.Contains("403") || msg.Contains("Forbidden") || msg.Contains("limitat"))
+                msg = "GitHub a limitat temporar cererile. Incearca din nou in cateva minute.";
+            if (!quiet) UpdateStatus = "Eroare la verificare: " + msg;
         }
         finally
         {
