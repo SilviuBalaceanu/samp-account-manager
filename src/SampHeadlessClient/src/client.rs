@@ -151,7 +151,7 @@ struct Session<'a> {
     sync_announced: bool,
     /// RPC-uri necunoscute, logate o singura data (diagnostic: ex. verificari client).
     unknown_rpcs: HashSet<u8>,
-    /// Ultimul heartbeat ServerActivity trimis catre WPF (cel mult unul la 5 s).
+    /// Ultimul heartbeat ServerActivity trimis catre WPF (cel mult unul la 2 s).
     last_activity_emit: Option<Instant>,
 }
 
@@ -405,12 +405,15 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Heartbeat catre WPF: un eveniment la 5 s, nu la fiecare pachet.
+    /// Heartbeat catre WPF: un eveniment la 2 s, nu la fiecare pachet.
+    /// E un semnal de CONEXIUNE (orice pachet de retea), nu de chat: WPF il foloseste
+    /// ca sa stie ca serverul e viu. 2 s < pragul minim de 5 s din Settings, deci
+    /// o liniste scurta in chat nu mai declanseaza reconectare falsa.
     fn report_activity(&mut self) {
         let now = Instant::now();
-        if self.last_activity_emit.map_or(true, |t| now.duration_since(t) >= Duration::from_secs(5)) {
+        if self.last_activity_emit.map_or(true, |t| now.duration_since(t) >= Duration::from_secs(2)) {
             self.last_activity_emit = Some(now);
-            self.out.event("ServerActivity", Obj::new().str("note", "mesaj real primit de la server"));
+            self.out.event("ServerActivity", Obj::new().str("note", "pachet de retea primit de la server"));
         }
     }
 

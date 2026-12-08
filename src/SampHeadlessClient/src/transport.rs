@@ -384,9 +384,11 @@ impl Task {
             Err(_) => return,
         };
         self.last_recv = now;
+        // Heartbeat de REŢEA: orice pachet primit (inclusiv ACK/keepalive)
+        // inseamna ca serverul e viu. Nu mai legam "online"-ul de chat/anunturi.
+        self.emit(RakEvent::Activity);
         if !delivered.is_empty() {
             self.last_message = now;
-            self.emit(RakEvent::Activity);
         }
         for m in delivered {
             self.handle_message(m);

@@ -250,12 +250,10 @@ public sealed class SessionController : IDisposable
         lock (_gate)
         {
             if (e.SessionId != SessionId) return; // evenimente doar pentru sesiunea curenta
-            // Heartbeat-ul real vine de la clientul Rust (orice mesaj primit de la server).
-            // Evenimentele serverului actualizeaza si ele marca, ca sa nu depindem doar de RPC-uri.
-            if (e.Event is "ServerActivity" or "Connected" or "Joined" or "ServerMessage"
-                or "ClientCheck" or "PositionUpdate" or "SpawnConfirmed")
-                LastServerSignalUtc = DateTime.UtcNow;
-            if (e.Event == "ServerActivity") return; // heartbeat-ul nu se logheaza la fiecare 5 s
+            // Heartbeat de REŢEA: clientul Rust emite ServerActivity la ORICE pachet
+            // primit de la server (inclusiv ACK/keepalive), nu doar la mesaje de chat.
+            // Astfel "online" inseamna conexiunea e vie, nu ca a aparut un anunt in chat.
+            if (e.Event == "ServerActivity") { LastServerSignalUtc = DateTime.UtcNow; return; }
             Machine.Apply(e);
             // O sesiune care a ajuns Online e "proaspata": bugetul de reconectare
             // consumat de incercarile anterioare nu trebuie sa se mai aplice.
