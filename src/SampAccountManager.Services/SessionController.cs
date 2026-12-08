@@ -360,7 +360,23 @@ public sealed class SessionController : IDisposable
         {
             ReleaseVpn();
             if (skippedByPolicy)
-                Log("Fara reconectare automata: respingere explicita sau server plin (reincercarea e oprita in Settings).");
+            {
+                var s = _settings();
+                string why;
+                if (!s.ReconnectEnabled)
+                    why = "reconectarea e oprita in Settings";
+                else if (_reconnectAttempts >= Math.Max(0, s.MaxReconnectAttempts))
+                    why = $"au epuizat cele {s.MaxReconnectAttempts} incercari (>= limita din Settings)";
+                else if (Machine.LastErrorCode is "Banned" or "InvalidPassword" ||
+                         (Machine.DisconnectReason ?? "").Contains("ban", StringComparison.OrdinalIgnoreCase))
+                    why = "ban/parola gresita (se reincearca la expirarea banului)";
+                else if (Machine.LastErrorCode is "ServerFull" ||
+                         (Machine.DisconnectReason ?? "").Contains("server plin", StringComparison.OrdinalIgnoreCase))
+                    why = "server plin (optiunea din Settings e oprita)";
+                else
+                    why = "respingere explicita a serverului";
+                Log("Fara reconectare automata: " + why + ".");
+            }
         }
         Changed?.Invoke(this);
         if (schedule) ScheduleReconnect();
@@ -463,7 +479,7 @@ public sealed class SessionController : IDisposable
             nowUtc - _lastSignalCheckUtc >= TimeSpan.FromSeconds(10))
         {
             _lastSignalCheckUtc = nowUtc;
-            var timeout = TimeSpan.FromSeconds(Math.Clamp(settings.SignalTimeoutSeconds, 15, 300));
+            var timeout = TimeSpan.FromSeconds(Math.Clamp(settings.SignalTimeoutSeconds, 1, 300));
             var last = LastServerSignalUtc ?? Machine.ConnectedAtUtc;
             if (last != null && nowUtc - last.Value > timeout &&
                 nowUtc - _lastSignalWarnUtc > TimeSpan.FromMinutes(1))

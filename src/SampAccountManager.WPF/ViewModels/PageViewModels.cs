@@ -699,7 +699,7 @@ public sealed class SettingsViewModel : ObservableObject
     public int SignalTimeoutSeconds
     {
         get => M.SignalTimeoutSeconds;
-        set { M.SignalTimeoutSeconds = Math.Clamp(value, 15, 300); _s.Settings.Touch(); OnPropertyChanged(); }
+        set { M.SignalTimeoutSeconds = Math.Clamp(value, 1, 300); _s.Settings.Touch(); OnPropertyChanged(); }
     }
     public bool RetryWhenServerFull
     {

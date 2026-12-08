@@ -68,7 +68,7 @@
                         <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,14,0,14" />
                         <CheckBox Content="Reincearca si daca serverul e plin (la intervalul ales)" IsChecked="{Binding RetryWhenServerFull}" Margin="0,0,0,8" />
                         <CheckBox Content="Verifica semnalul serverului la fiecare 10 s" IsChecked="{Binding SignalWatchEnabled}" />
-                        <TextBlock Text="Timp fara semnal inainte de reconectare (secunde, 15–300)"
+                        <TextBlock Text="Timp fara semnal inainte de reconectare (secunde, 1–300)"
                                    Style="{StaticResource Muted}" Margin="0,8,0,4" />
                         <TextBox Text="{Binding SignalTimeoutSeconds, UpdateSourceTrigger=LostFocus}" Width="110" />
                         <TextBlock Text="Sub ~30 s serverul poate vedea numele ca duplicat. Valoarea aleasa se foloseste exact."
