@@ -384,13 +384,14 @@ public sealed class SessionController : IDisposable
 
         var reason = Machine.DisconnectReason ?? "";
         var err = Machine.LastError ?? "";
-        // nu insistam dupa ban, parola de server gresita sau respingere definitiva
-        if (reason.Contains("ban", StringComparison.OrdinalIgnoreCase) || err.Contains("ban", StringComparison.OrdinalIgnoreCase)) return false;
+        // BAN TEMPORAR: serverul elibereaza slotul dupa un timp, deci REINCERCAM.
+        // (Numai respingerea definitiva / parola gresita opresc reconectarea.)
+        if (Machine.LastErrorCode == "Banned" ||
+            reason.Contains("ban", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("ban", StringComparison.OrdinalIgnoreCase)) return true;
         if (err.Contains("respins", StringComparison.OrdinalIgnoreCase) || err.Contains("parola de server", StringComparison.OrdinalIgnoreCase)) return false;
-        if (Machine.WasRejected || Machine.LastErrorCode is "ServerFull" or "ClosedByServer") return false;
-        // Nu reincercam automat daca a avut loc o eroare SSL a VPN-ului PIA:
-        // utilizatorul trebuie sa intervenga manual (Setari -> VPN -> Reseteaza reguli VPN).
-        if (err.Contains("SSL", StringComparison.OrdinalIgnoreCase) || err.Contains("ssl", StringComparison.OrdinalIgnoreCase)) return false;
+        if (Machine.LastErrorCode is "InvalidPassword") return false;
+        // Eroarea SSL PIA e tranzitorie (restart server PIA / certificat): REINCERCAM.
         return true;
     }
 
@@ -513,7 +514,16 @@ public sealed class SessionController : IDisposable
             }
             Log(reason + ": reconectare automata...");
             await StopAsync();
-            await StartAsync(Server);
+            var error = await StartAsync(Server);
+            if (error != null)
+            {
+                // StartAsync iese prin FailStart (nu prin OnProcessExited), deci fara
+                // re-armare aici o singura eroare (VPN SSL, timeout) oprea definitiv
+                // reconectarea. Reprogramam ca si cum procesul ar fi iesit.
+                Log("Reconectare esuata: " + error);
+                lock (_gate) { if (_userStop || _reconnectAttempts >= Math.Max(0, _settings().MaxReconnectAttempts)) return; }
+                ScheduleReconnect();
+            }
         });
     }
 
@@ -532,7 +542,13 @@ public sealed class SessionController : IDisposable
         {
             Log("Reconectare automata: semnalul serverului a disparut.");
             await StopAsync();
-            await StartAsync(Server);
+            var error = await StartAsync(Server);
+            if (error != null)
+            {
+                Log("Reconectare esuata: " + error);
+                lock (_gate) { if (_userStop || _reconnectAttempts >= Math.Max(0, _settings().MaxReconnectAttempts)) return; }
+                ScheduleReconnect();
+            }
         });
     }
 

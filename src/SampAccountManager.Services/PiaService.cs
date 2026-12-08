@@ -243,26 +243,40 @@ public sealed class PiaService
                 }
                 await WaitForPiaSlotAsync();
                 var url = $"https://{region.ServerHostname}:{WireGuardPort}/addKey?pt={Uri.EscapeDataString(token)}&pubkey={Uri.EscapeDataString(publicKey)}";
-                using var response = await http.GetAsync(url);
-                body = await response.Content.ReadAsStringAsync();
-                if (response.IsSuccessStatusCode) break;
-                var code = (int)response.StatusCode;
-                if (code is 401 or 403) needFreshToken = true;
-                if (code == 429)
+                // Eroarea SSL e tranzitorie (TCP reset, certificat temporar, server PIA
+                // care repornește). O mai încercăm cu backoff în loc să oprim sesiunea.
+                HttpResponseMessage response;
+                try
                 {
-                    var retryAfter = response.Headers.RetryAfter?.Delta;
-                    var cooldown = retryAfter.HasValue && retryAfter.Value > TimeSpan.Zero ? retryAfter.Value : TimeSpan.FromMinutes(30);
-                    _throttledUntilUtc = DateTime.UtcNow.Add(cooldown);
-                    throw new InvalidOperationException(
-                        $"PIA a limitat cererile (429). Nu mai insistam: urmatoarea incercare dupa {_throttledUntilUtc.ToLocalTime():HH:mm}.");
+                    response = await http.GetAsync(url);
                 }
-                var delay = TimeSpan.FromMilliseconds(300);
-                if (attempt < 4 && ((code is 401 or 403) || code >= 500))
+                catch (HttpRequestException) when (attempt < 4)
                 {
-                    await Task.Delay(delay);
+                    await Task.Delay(TimeSpan.FromMilliseconds(600 * (attempt + 1)));
                     continue;
                 }
-                throw new InvalidOperationException($"PIA WireGuard a refuzat cheia ({code}): {Trim(body)}");
+                using (response)
+                {
+                    body = await response.Content.ReadAsStringAsync();
+                    if (response.IsSuccessStatusCode) break;
+                    var code = (int)response.StatusCode;
+                    if (code is 401 or 403) needFreshToken = true;
+                    if (code == 429)
+                    {
+                        var retryAfter = response.Headers.RetryAfter?.Delta;
+                        var cooldown = retryAfter.HasValue && retryAfter.Value > TimeSpan.Zero ? retryAfter.Value : TimeSpan.FromMinutes(30);
+                        _throttledUntilUtc = DateTime.UtcNow.Add(cooldown);
+                        throw new InvalidOperationException(
+                            $"PIA a limitat cererile (429). Nu mai insistam: urmatoarea incercare dupa {_throttledUntilUtc.ToLocalTime():HH:mm}.");
+                    }
+                    var delay = TimeSpan.FromMilliseconds(300);
+                    if (attempt < 4 && ((code is 401 or 403) || code >= 500))
+                    {
+                        await Task.Delay(delay);
+                        continue;
+                    }
+                    throw new InvalidOperationException($"PIA WireGuard a refuzat cheia ({code}): {Trim(body)}");
+                }
             }
         }
         finally { _piaGate.Release(); }
