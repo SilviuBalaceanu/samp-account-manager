@@ -226,7 +226,11 @@ public sealed class SessionController : IDisposable
         }
     }
 
-    public async Task StopAsync()
+    public Task StopAsync() => StopAsync(byUser: true);
+
+    /// <summary>Opreste sesiunea. byUser=false pentru opriri interne (reconectare),
+    /// ca sa nu apara in jurnal un fals „ceruta de utilizator".</summary>
+    private async Task StopAsync(bool byUser)
     {
         HeadlessClientProcess? p;
         lock (_gate)
@@ -239,7 +243,7 @@ public sealed class SessionController : IDisposable
             if (p == null || !Machine.IsActive) { ReleaseVpn(); Changed?.Invoke(this); return; }
             Machine.BeginDisconnect();
         }
-        Log("Deconectare ceruta de utilizator...");
+        Log(byUser ? "Deconectare ceruta de utilizator..." : "Oprire sesiune pentru reconectare automata...");
         Changed?.Invoke(this);
         await p.StopAsync(TimeSpan.FromSeconds(5));
         ReleaseVpn();
@@ -484,9 +488,12 @@ public sealed class SessionController : IDisposable
             {
                 _lastSignalWarnUtc = nowUtc;
                 var quiet = (int)(nowUtc - last.Value).TotalSeconds;
-                Log($"Fara semnal de la server de {quiet} s (limita {timeout.TotalSeconds} s).");
-                if (settings.ReconnectEnabled) ReconnectFromWatchdog();
-                else Log("Reconectarea automata e oprita in Settings; se logheaza doar avertismentul.");
+                // Doar avertisment: clientul Rust are propriul timeout de 15 s fara
+                // niciun pachet (si 60 s fara mesaj real). Acela e semnalul REAL de
+                // offline: cand expira, procesul iese cu Disconnected si OnProcessExited
+                // decide reconectarea. Un watchdog WPF mai scurt (ex. 5 s) deconecta
+                // conturi perfect active doar pentru ca serverul era linistit.
+                Log($"Fara semnal de la server de {quiet} s (limita {timeout.TotalSeconds} s) - doar avertisment; reconectarea se bazeaza pe timeoutul real al clientului.");
             }
         }
 
@@ -527,7 +534,7 @@ public sealed class SessionController : IDisposable
                 _lastCommandRepairUtc = DateTime.UtcNow;
             }
             Log(reason + ": reconectare automata...");
-            await StopAsync();
+            await StopAsync(byUser: false);
             var error = await StartAsync(Server);
             if (error != null)
             {
@@ -547,23 +554,6 @@ public sealed class SessionController : IDisposable
         var s = raw.Replace(",", "").Trim();
         return long.TryParse(s, System.Globalization.NumberStyles.Integer,
             System.Globalization.CultureInfo.InvariantCulture, out value);
-    }
-
-    /// <summary>Reconectare controlata cand serverul a incetat sa trimita mesaje reale.</summary>
-    private void ReconnectFromWatchdog()
-    {
-        _ = Task.Run(async () =>
-        {
-            Log("Reconectare automata: semnalul serverului a disparut.");
-            await StopAsync();
-            var error = await StartAsync(Server);
-            if (error != null)
-            {
-                Log("Reconectare esuata: " + error);
-                lock (_gate) { if (_userStop || _reconnectAttempts >= Math.Max(0, _settings().MaxReconnectAttempts)) return; }
-                ScheduleReconnect();
-            }
-        });
     }
 
     private static bool TryParseGold(string text, out long value)
