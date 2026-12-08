@@ -333,4 +333,48 @@
         <Setter Property="Padding" Value="10,3" />
         <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
     </Style>
+
+    <!-- ==================== Revamp UI/UX:卡片 si texte ==================== -->
+    <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#6C8CFF" Offset="0" />
+        <GradientStop Color="#8AA3FF" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GoodGradientBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#2FBF71" Offset="0" />
+        <GradientStop Color="#3DD68C" Offset="1" />
+    </LinearGradientBrush>
+
+    <Style x:Key="KpiLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style x:Key="KpiValue" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="FontSize" Value="26" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+    <Style x:Key="KpiSub" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+
+    <Style x:Key="KpiCard" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="18,16" />
+    </Style>
+    <Style x:Key="KpiCardAccent" TargetType="Border" BasedOn="{StaticResource KpiCard}">
+        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+
+    <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
 </ResourceDictionary>

@@ -1,15 +1,21 @@
 <UserControl x:Class="SampAccountManager.WPF.Views.FinanceView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer x:Name="RootScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="1080" HorizontalAlignment="Stretch" Margin="0,0,8,0">
-            <DockPanel Margin="0,0,0,18" LastChildFill="False">
+        <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch" Margin="0,0,8,0">
+
+            <!-- ===== Header ===== -->
+            <DockPanel Margin="0,0,0,20" LastChildFill="False">
                 <StackPanel>
-                    <TextBlock Text="Finante" Style="{StaticResource H1}" />
-                    <TextBlock Text="{Binding TotalInterest}" FontSize="18" FontWeight="SemiBold"
-                               Foreground="{StaticResource GoodBrush}" Margin="0,6,0,0" />
-                    <TextBlock Text="{Binding Info}" Style="{StaticResource Muted}" TextWrapping="Wrap"
-                               MaxWidth="720" Margin="0,6,0,0" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="10" Background="{StaticResource AccentGradientBrush}" Margin="0,0,12,0">
+                            <TextBlock Text="₣" FontSize="20" FontWeight="SemiBold" Foreground="#0B0D12"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Finante" Style="{StaticResource H1}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="Castigurile conturilor, citite automat din mesajele serverului (B-Zone, la fiecare ora) si din logurile existente."
+                               Style="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="720" Margin="0,8,0,0" />
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="+ Adauga cont" Command="{Binding AddCommand}" Margin="0,0,6,0"
                             Style="{StaticResource PrimaryButton}" />
                     <Button Content="Readuga toate" Command="{Binding RestoreAllCommand}" Margin="0,0,6,0" />
@@ -19,25 +25,93 @@
                 </StackPanel>
             </DockPanel>
 
-            <Border Style="{StaticResource Card}" Margin="0,0,0,16" Padding="10">
+            <!-- ===== KPI cards ===== -->
+            <UniformGrid Columns="4" Margin="0,0,-12,16">
+                <Border Style="{StaticResource KpiCardAccent}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="TOTAL PER PAYDAY" Style="{StaticResource KpiLabel}" />
+                        <TextBlock Text="{Binding TotalPerPayday}" Style="{StaticResource KpiValue}"
+                                   Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Text="{Binding TotalPerPaydayLabel}" Style="{StaticResource KpiSub}" />
+                        <TextBlock Text="{Binding AveragePerAccount}" Style="{StaticResource KpiSub}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource KpiCard}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="DOBANDA TOTALA" Style="{StaticResource KpiLabel}" />
+                        <TextBlock Text="{Binding TotalInterest}" Style="{StaticResource KpiValue}"
+                                   Foreground="{StaticResource GoodBrush}" FontSize="20" />
+                        <TextBlock Text="toate conturile, toate payday-urile" Style="{StaticResource KpiSub}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource KpiCard}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="SALARII &amp; BONUSURI" Style="{StaticResource KpiLabel}" />
+                        <TextBlock Text="{Binding TotalSalaryText}" Style="{StaticResource KpiValue}" FontSize="18" />
+                        <TextBlock Text="total cumulat" Style="{StaticResource KpiSub}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource KpiCard}" Margin="0,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="SOLD TOTAL" Style="{StaticResource KpiLabel}" />
+                        <TextBlock Text="{Binding TotalBalanceText}" Style="{StaticResource KpiValue}" FontSize="18" />
+                        <TextBlock Text="suma soldurilor curente" Style="{StaticResource KpiSub}" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- ===== Evolutia payday-urilor (grafic cu bare) ===== -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Evolutia payday-urilor · total pe toate conturile" Style="{StaticResource SectionTitle}" />
+                    <ItemsControl ItemsSource="{Binding Cycles}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="110" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Width="66" VerticalAlignment="Bottom" Margin="0,0,6,0">
+                                    <TextBlock Text="{Binding TotalText}" FontSize="9" Foreground="{StaticResource MutedBrush}"
+                                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Border Height="{Binding BarHeight, Converter={StaticResource FractionToHeight}}" MinHeight="3"
+                                            Background="{StaticResource GoodGradientBrush}" CornerRadius="4,4,0,0" Margin="0,2,0,4" />
+                                    <TextBlock Text="{Binding Hour}" FontSize="10" Foreground="{StaticResource MutedBrush}"
+                                               HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- ===== Tabelul conturilor ===== -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16" Padding="0">
                 <ListView ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch">
                     <ListView.View>
                         <GridView>
                             <GridViewColumn Header="Cont" Width="150" DisplayMemberBinding="{Binding Nickname}" />
                             <GridViewColumn Header="Payday" Width="70" DisplayMemberBinding="{Binding Paydays}" />
-                            <GridViewColumn Header="Dobanda totala" Width="150">
+                            <GridViewColumn Header="Dobanda totala" Width="140">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Interest}" Foreground="{Binding InterestBrush}"
-                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Interest}" Foreground="{Binding InterestBrush}" FontWeight="SemiBold" />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="Salariu" Width="110" DisplayMemberBinding="{Binding Salary}" />
-                            <GridViewColumn Header="Bonus" Width="100" DisplayMemberBinding="{Binding Bonus}" />
-                            <GridViewColumn Header="Sold" Width="140" DisplayMemberBinding="{Binding Balance}" />
-                            <GridViewColumn Header="Ultimul payday" Width="160" DisplayMemberBinding="{Binding LastPayday}" />
-                            <GridViewColumn Header="" Width="50">
+                            <GridViewColumn Header="Ultimul ciclu" Width="120">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding LastCycleText}" Foreground="{Binding LastCycleBrush}" FontWeight="SemiBold" />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="Salariu" Width="100" DisplayMemberBinding="{Binding Salary}" />
+                            <GridViewColumn Header="Bonus" Width="90" DisplayMemberBinding="{Binding Bonus}" />
+                            <GridViewColumn Header="Sold" Width="120" DisplayMemberBinding="{Binding Balance}" />
+                            <GridViewColumn Header="Ultimul payday" Width="150" DisplayMemberBinding="{Binding LastPayday}" />
+                            <GridViewColumn Header="" Width="46">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <Button Content="✕" Margin="0" Style="{StaticResource IconButton}"
@@ -52,14 +126,15 @@
                 </ListView>
             </Border>
 
+            <!-- ===== Ultimele payday-uri ===== -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Ultimele payday-uri" Style="{StaticResource H2}" />
+                    <TextBlock Text="Ultimele payday-uri" Style="{StaticResource SectionTitle}" />
                     <ItemsControl ItemsSource="{Binding Recent}" Margin="0,4,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,5">
+                                        BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,5">
                                     <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="12"
                                                Foreground="{StaticResource TextBrush}" />
                                 </Border>

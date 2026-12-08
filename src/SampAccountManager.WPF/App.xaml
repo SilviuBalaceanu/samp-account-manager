@@ -13,6 +13,7 @@
             <inf:StateBrushConverter x:Key="StateBrush" />
             <inf:StatusBrushConverter x:Key="StatusBrush" />
             <inf:NullToCollapsedConverter x:Key="NullToCollapsed" />
+            <inf:FractionToHeightConverter x:Key="FractionToHeight" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

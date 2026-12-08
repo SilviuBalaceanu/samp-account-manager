@@ -833,9 +833,27 @@ public sealed class FinanceRow : ObservableObject
     public string Balance => Data.LastBalance.ToString("N0");
     public string LastPayday => Data.LastPaydayUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "-";
     public string Rate => Data.Paydays > 0 ? (Data.TotalInterest / (double)Math.Max(1, Data.LastBalance)).ToString("P2") : "-";
+    /// <summary>Dobanda castigata in ultimul ciclu de payday (pentru coloana „Ultimul payday").</summary>
+    public long LastCycleInterest { get; set; }
+    public string LastCycleText => LastCycleInterest > 0 ? LastCycleInterest.ToString("N0") + " $" : "-";
     public Brush InterestBrush => Data.TotalInterest > 0
         ? (Application.Current?.FindResource("GoodBrush") as Brush ?? Brushes.LightGreen)
         : (Application.Current?.FindResource("MutedBrush") as Brush ?? Brushes.Gray);
+    public Brush LastCycleBrush => LastCycleInterest > 0
+        ? (Application.Current?.FindResource("AccentBrush") as Brush ?? Brushes.CornflowerBlue)
+        : (Application.Current?.FindResource("MutedBrush") as Brush ?? Brushes.Gray);
+}
+
+/// <summary>Un ciclu de payday (ora) cu totalul pe toate conturile - pentru graficul din Finante.</summary>
+public sealed class PaydayCycle
+{
+    public DateTime HourUtc { get; set; }
+    public long Total { get; set; }
+    public int Accounts { get; set; }
+    public string Hour => HourUtc.ToLocalTime().ToString("HH:mm");
+    public string TotalText => Total.ToString("N0") + " $";
+    /// <summary>Inaltimea barei relative la cel mai mare ciclu (0..1).</summary>
+    public double BarHeight { get; set; }
 }
 
 public sealed class FinanceViewModel : ObservableObject
@@ -843,6 +861,7 @@ public sealed class FinanceViewModel : ObservableObject
     private readonly AppServices _s;
     public ObservableCollection<FinanceRow> Rows { get; } = new();
     public ObservableCollection<string> Recent { get; } = new();
+    public ObservableCollection<PaydayCycle> Cycles { get; } = new();
     public ICommand RefreshCommand { get; }
     public ICommand ResetCommand { get; }
     public ICommand AddCommand { get; }
@@ -899,6 +918,16 @@ public sealed class FinanceViewModel : ObservableObject
     public string TotalInterest => "Dobanda totala: " + Rows.Sum(r => r.Data.TotalInterest).ToString("N0") + "$";
     public string Info => "Payday-urile se citesc automat din mesajele serverului (B-Zone: la fiecare ora) si din logurile existente.";
 
+    // ------------------------------------------------- total per payday (pe toate conturile)
+    public string TotalPerPayday => LastCycleTotal.ToString("N0") + " $";
+    public string TotalPerPaydayLabel => LastCycleAccounts + " conturi · ultimul payday";
+    public string AveragePerAccount => LastCycleAccounts > 0
+        ? (LastCycleTotal / (double)LastCycleAccounts).ToString("N0") + " $ / cont" : "-";
+    public string TotalSalaryText => "Salarii: " + Rows.Sum(r => r.Data.TotalSalary).ToString("N0") + " $";
+    public string TotalBalanceText => "Sold total: " + Rows.Sum(r => r.Data.LastBalance).ToString("N0") + " $";
+    private long LastCycleTotal { get; set; }
+    private int LastCycleAccounts { get; set; }
+
     public void Refresh()
     {
         _s.Finance.EnsureAccounts(_s.Accounts.Items);
@@ -912,6 +941,47 @@ public sealed class FinanceViewModel : ObservableObject
         Recent.Clear();
         foreach (var r in recent.Take(80))
             Recent.Add($"{r.AtUtc.ToLocalTime():dd.MM.yyyy HH:mm}  {r.Nickname,-16} dobanda {r.Interest,8:N0}$  plata {r.Salary,6:N0}$  sold {r.BalanceAfter,12:N0}$");
+
+        // Grupam payday-urile pe ore (un ciclu = o ora) ca sa vedem cat castigam
+        // pe toate conturile intr-un singur payday.
+        var byHour = recent.GroupBy(r => new DateTime(r.AtUtc.Year, r.AtUtc.Month, r.AtUtc.Day, r.AtUtc.Hour, 0, 0))
+                           .OrderByDescending(g => g.Key).ToList();
+        var lastHour = byHour.FirstOrDefault();
+        LastCycleTotal = lastHour?.Sum(r => r.Interest) ?? 0;
+        LastCycleAccounts = lastHour?.Count() ?? 0;
+
+        // Marca fiecare rand cu dobanda din ultimul ciclu
+        if (lastHour != null)
+        {
+            foreach (var grp in lastHour.GroupBy(r => r.Nickname, StringComparer.OrdinalIgnoreCase))
+            {
+                var row = Rows.FirstOrDefault(x => x.Nickname.Equals(grp.Key, StringComparison.OrdinalIgnoreCase));
+                if (row != null) row.LastCycleInterest = grp.Sum(r => r.Interest);
+            }
+        }
+
+        // Ultimele 12 cicluri pentru grafic (de la vechi la nou)
+        Cycles.Clear();
+        var cycles = byHour.Take(12).Reverse().ToList();
+        var max = cycles.Count > 0 ? cycles.Max(g => g.Sum(r => r.Interest)) : 1;
+        if (max <= 0) max = 1;
+        foreach (var g in cycles)
+        {
+            var total = g.Sum(r => r.Interest);
+            Cycles.Add(new PaydayCycle
+            {
+                HourUtc = g.Key,
+                Total = total,
+                Accounts = g.Count(),
+                BarHeight = Math.Max(0.02, total / (double)max),
+            });
+        }
+
         OnPropertyChanged(nameof(TotalInterest));
+        OnPropertyChanged(nameof(TotalPerPayday));
+        OnPropertyChanged(nameof(TotalPerPaydayLabel));
+        OnPropertyChanged(nameof(AveragePerAccount));
+        OnPropertyChanged(nameof(TotalSalaryText));
+        OnPropertyChanged(nameof(TotalBalanceText));
     }
 }

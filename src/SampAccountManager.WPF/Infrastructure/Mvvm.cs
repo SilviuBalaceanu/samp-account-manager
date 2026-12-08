@@ -116,3 +116,16 @@ public sealed class NullToCollapsedConverter : IValueConverter
         value == null || (value is string s && s.Length == 0) ? Visibility.Collapsed : Visibility.Visible;
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>Transforma o fractie 0..1 in inaltime in pixeli pentru barele graficului de payday.</summary>
+public sealed class FractionToHeightConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var fraction = value is double d ? d : 0.0;
+        var max = 78.0;
+        if (parameter != null && double.TryParse(parameter.ToString(), out var m) && m > 0) max = m;
+        return Math.Max(3.0, Math.Min(max, fraction * max));
+    }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
