@@ -56,4 +56,8 @@ public sealed class FinanceData
     public HashSet<string> HiddenNicknames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Repara o singura data payday-urile respinse de parserul cu grupuri de mii.</summary>
     public bool ThousandsRepairDone { get; set; }
+    /// <summary>Payday-uri primite cat contul era ascuns din Finante; se aplica la restore.</summary>
+    public List<PaydayRecord> HiddenPaydays { get; set; } = new();
+    /// <summary>O singura reparatie: reimporta din loguri payday-urile pierdute cat conturile erau ascunse.</summary>
+    public bool RestoreRepairDone { get; set; }
 }

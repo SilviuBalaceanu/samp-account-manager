@@ -33,6 +33,14 @@ public sealed class FinanceService
         if (_data.HiddenAccountIds == null) _data.HiddenAccountIds = new HashSet<Guid>();
         if (_data.HiddenNicknames == null) _data.HiddenNicknames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         else _data.HiddenNicknames = new HashSet<string>(_data.HiddenNicknames, StringComparer.OrdinalIgnoreCase);
+        if (_data.HiddenPaydays == null) _data.HiddenPaydays = new List<PaydayRecord>();
+        // Reparatie unica: payday-urile care au sosit cat contul era ascuns au fost
+        // aruncate de Add(). Le recuperam din jurnale o singura data, dupa update.
+        if (!_data.RestoreRepairDone)
+        {
+            ImportFromLogs();
+            _data.RestoreRepairDone = true;
+        }
         // Initializam totalurile cumulative DIN datele existente inainte de orice import:
         // altfel inregistrarile deja prezente ar fi contabilizate de doua ori.
         MigrateLifetime();
@@ -185,10 +193,19 @@ public sealed class FinanceService
         Changed?.Invoke();
     }
 
-    /// <summary>Readauga toate conturile sterse manual (fara a readuga banii vechi din loguri).</summary>
+    /// <summary>Readauga toate conturile sterse manual si aplica payday-urile care au
+    /// sosit cat timp erau ascunse (in loc sa le piarda definitiv).</summary>
     public void RestoreAllHidden()
     {
-        lock (_gate) { _data.HiddenAccountIds.Clear(); _data.HiddenNicknames.Clear(); }
+        List<PaydayRecord> buffered;
+        lock (_gate)
+        {
+            _data.HiddenAccountIds.Clear();
+            _data.HiddenNicknames.Clear();
+            buffered = _data.HiddenPaydays.ToList();
+            _data.HiddenPaydays.Clear();
+        }
+        foreach (var r in buffered) Add(r, dedupe: true);
         Save();
         Changed?.Invoke();
     }
@@ -334,10 +351,15 @@ public sealed class FinanceService
                 if (dedupe) return;
                 _data.Recent.Remove(old); // inlocuim varianta veche a aceleiasi ore
             }
-            // Conturile sterse manual nu trebuie sa reapara din loguri / import.
+            // Conturile sterse manual nu trebuie sa reapara in tabel, dar payday-ul
+            // primit cat timp e ascuns NU trebuie pierdut: il pastram intr-un buffer
+            // si il aplicam cand utilizatorul apasa „Readuga toate".
             if (_data.HiddenAccountIds.Contains(record.AccountId) ||
                 _data.HiddenNicknames.Contains(record.Nickname))
+            {
+                if (!_data.HiddenPaydays.Any(r => Key(r) == key)) _data.HiddenPaydays.Add(record);
                 return;
+            }
 
             var known = record.AccountId == Guid.Empty ? null
                 : _data.Accounts.FirstOrDefault(a => a.AccountId == record.AccountId);
