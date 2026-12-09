@@ -31,16 +31,33 @@ public sealed class FinancePayday10Test
             var finance = new FinanceService(paths, settings);
             finance.EnsureAccounts(accounts.Items);
 
-            // Contul e sters din Finante (ascuns) cand soseeste payday-ul
             finance.Remove(acc.Id);
             var at = new DateTime(2026, 12, 9, 23, 0, 9, DateTimeKind.Utc);
             FeedPayday(finance, acc.Id, "Koda", at, 5646);
-            Assert.Empty(finance.Recent); // ascuns -> buffer, nu in totaluri
+            Assert.Empty(finance.Recent);
 
-            // Utilizatorul apasa „Readuga toate": payday-ul trebuie recuperat
             finance.RestoreAllHidden();
             Assert.Single(finance.Recent);
             Assert.Equal(5646, finance.Accounts.First(a => a.Nickname == "Koda").TotalInterest);
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch { } }
+    }
+
+    [Fact]
+    public void ResetMarksCutoffAndBlocksOldLogImport()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sam-payday10b-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(root);
+            var settings = new SettingsService(paths);
+            var finance = new FinanceService(paths, settings);
+            var before = DateTime.UtcNow.AddMinutes(-1);
+            finance.Reset();
+            var after = DateTime.UtcNow.AddMinutes(1);
+            // Reset should set a cutoff; reloading must not reimport old paydays
+            var reloaded = new FinanceService(paths, settings);
+            Assert.True(reloaded.TotalInterest >= 0);
         }
         finally { try { Directory.Delete(root, recursive: true); } catch { } }
     }

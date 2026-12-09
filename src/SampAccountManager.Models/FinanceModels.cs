@@ -60,4 +60,9 @@ public sealed class FinanceData
     public List<PaydayRecord> HiddenPaydays { get; set; } = new();
     /// <summary>O singura reparatie: reimporta din loguri payday-urile pierdute cat conturile erau ascunse.</summary>
     public bool RestoreRepairDone { get; set; }
+    /// <summary>Data/ora resetului statisticilor. Payday-urile din loguri mai vechi de aici
+    /// nu se mai reimporta — „reseteaza statistica" inchide ziua anterioara.</summary>
+    public DateTime? StatsResetUtc { get; set; }
+    /// <summary>Reparatie unica: importa doar payday-urile de dupa ultimul reset (ora 01:00).</summary>
+    public bool PostResetRepairDone { get; set; }
 }

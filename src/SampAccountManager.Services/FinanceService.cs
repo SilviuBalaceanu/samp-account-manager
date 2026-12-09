@@ -34,8 +34,18 @@ public sealed class FinanceService
         if (_data.HiddenNicknames == null) _data.HiddenNicknames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         else _data.HiddenNicknames = new HashSet<string>(_data.HiddenNicknames, StringComparer.OrdinalIgnoreCase);
         if (_data.HiddenPaydays == null) _data.HiddenPaydays = new List<PaydayRecord>();
-        // Reparatie unica: payday-urile care au sosit cat contul era ascuns au fost
-        // aruncate de Add(). Le recuperam din jurnale o singura data, dupa update.
+        // Reparatie unica: utilizatorul a resetat statisticile la 00:00 (azi), dar
+        // payday-ul de la 01:00 nu a fost contabilizat. Il recuperam din jurnale,
+        // doar pe cel de dupa reset, fara a readuce si zilele anterioare.
+        if (!_data.PostResetRepairDone)
+        {
+            if (_data.StatsResetUtc == null)
+                _data.StatsResetUtc = DateTime.UtcNow.Date.AddHours(-2); // 00:00 local (UTC+2) al zilei curente
+            ImportFromLogs();
+            _data.PostResetRepairDone = true;
+            _data.RestoreRepairDone = true;
+        }
+        // Reparatie veche (daca nu s-a facut inca).
         if (!_data.RestoreRepairDone)
         {
             ImportFromLogs();
@@ -299,6 +309,10 @@ public sealed class FinanceService
             }
             _data.ImportDone = true;
             _data.RepairDone = true;
+            // Marcam momentul resetului: logurile mai vechi nu se mai reimporta,
+            // asa ca „reseteaza statistica" chiar inchide ziua anterioara.
+            _data.StatsResetUtc = DateTime.UtcNow;
+            _data.RestoreRepairDone = true; // nu mai readucem nimic din loguri dupa reset
             _pending.Clear();
         }
         Save();
@@ -476,7 +490,11 @@ public sealed class FinanceService
                                    .AddSeconds(int.Parse(lm.Groups["s"].Value));
                     if (text.Contains("STATUT BANCAR", StringComparison.OrdinalIgnoreCase))
                     {
-                        pending = new PaydayRecord { AtUtc = local.ToUniversalTime(), Nickname = nick };
+                        var utc = local.ToUniversalTime();
+                        // Nu readucem payday-uri de dinainte de reset: utilizatorul a
+                        // inchis ziua anterioara si vrea statistica doar de la 00:00.
+                        if (_data.StatsResetUtc != null && utc < _data.StatsResetUtc.Value) { pending = null; continue; }
+                        pending = new PaydayRecord { AtUtc = utc, Nickname = nick };
                         continue;
                     }
                     if (pending == null) continue;
