@@ -65,4 +65,6 @@ public sealed class FinanceData
     public DateTime? StatsResetUtc { get; set; }
     /// <summary>Reparatie unica: importa doar payday-urile de dupa ultimul reset (ora 01:00).</summary>
     public bool PostResetRepairDone { get; set; }
+    /// <summary>Reparatie unica: corecteaza cutoff-ul de miezul noptii gresit cu o zi.</summary>
+    public bool MidnightCutoffFixed { get; set; }
 }

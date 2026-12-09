@@ -39,11 +39,39 @@ public sealed class FinanceService
         // doar pe cel de dupa reset, fara a readuce si zilele anterioare.
         if (!_data.PostResetRepairDone)
         {
+            // Miezul noptii LOCALE, nu UTC: DateTime.Today e miezul noptii locale,
+            // iar ToUniversalTime il face UTC corect (in Romania iarna = ziua precedenta 22:00Z).
+            // Calculul anterior (UtcNow.Date.AddHours(-2)) dadea 00:00 UTC = 02:00 local
+            // si aducea inapoi toate payday-urile de ieri.
             if (_data.StatsResetUtc == null)
-                _data.StatsResetUtc = DateTime.UtcNow.Date.AddHours(-2); // 00:00 local (UTC+2) al zilei curente
+                _data.StatsResetUtc = DateTime.Today.ToUniversalTime();
             ImportFromLogs();
             _data.PostResetRepairDone = true;
             _data.RestoreRepairDone = true;
+        }
+        // Reparatie pentru datele deja afectate de bug-ul de mai sus: cutoff-ul a fost
+        // salvat o zi prea devreme (00:00 de ieri). Il mutam la miezul noptii curente,
+        // stergem payday-urile vechi si reimportam numai ce e dupa reset.
+        if (!_data.MidnightCutoffFixed && _data.StatsResetUtc != null)
+        {
+            var cutoff = _data.StatsResetUtc.Value;
+            var todayLocalMidnightUtc = DateTime.Today.ToUniversalTime();
+            if (cutoff < todayLocalMidnightUtc)
+            {
+                _data.StatsResetUtc = todayLocalMidnightUtc;
+                _data.Recent.Clear();
+                _data.ArchivedKeys.Clear();
+                _data.HiddenPaydays.Clear();
+                foreach (var a in _data.Accounts)
+                {
+                    a.Paydays = 0; a.TotalInterest = 0; a.TotalSalary = 0; a.TotalBonus = 0;
+                    a.TotalTax = 0; a.TotalRent = 0; a.LastBalance = 0; a.LastPaydayUtc = null;
+                    a.LifetimePaydays = 0; a.LifetimeInterest = 0; a.LifetimeSalary = 0;
+                    a.LifetimeBonus = 0; a.LifetimeTax = 0; a.LifetimeRent = 0;
+                }
+                ImportFromLogs();
+            }
+            _data.MidnightCutoffFixed = true;
         }
         // Reparatie veche (daca nu s-a facut inca).
         if (!_data.RestoreRepairDone)
