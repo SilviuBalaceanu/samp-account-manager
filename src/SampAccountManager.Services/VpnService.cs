@@ -173,20 +173,28 @@ public sealed class VpnService : IDisposable
     }
 
     /// <summary>Elibereaza o sesiune; cand nu mai e nicio sesiune, tunelul e demontat.
-    /// Demontarea (Thread.Join in WireGuardTunnel.Dispose) se face in background, ca sa
-    /// nu blocheze UI-ul cand utilizatorul apasa RECONNECT / DISCONNECT.</summary>
+    /// NU blocheaza niciodata UI-ul: EnsureConnected tine _gate pana la 20 s cat asteapta
+    /// handshake-ul, deci un lock(_gate) pe thread-ul UI ingheata aplicatia la RECONNECT.
+    /// Daca lock-ul e ocupat, toata operatia se muta pe un thread de fundal.</summary>
     public void Release(Guid profileId, Guid leaseId, Action<string>? log = null)
     {
-        TunnelState? dead = null;
-        lock (_gate)
+        if (!Monitor.TryEnter(_gate, TimeSpan.FromMilliseconds(150)))
         {
-            if (!_active.TryGetValue(profileId, out var state)) return;
-            state.Leases.Remove(leaseId);
-            if (state.Leases.Count > 0) return;
-            _active.Remove(profileId);
-            _disposing.Add(profileId);
-            dead = state;
+            _ = Task.Run(() => { lock (_gate) ReleaseLocked(profileId, leaseId, log); });
+            return;
         }
+        try { ReleaseLocked(profileId, leaseId, log); }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    private void ReleaseLocked(Guid profileId, Guid leaseId, Action<string>? log)
+    {
+        if (!_active.TryGetValue(profileId, out var state)) return;
+        state.Leases.Remove(leaseId);
+        if (state.Leases.Count > 0) return;
+        _active.Remove(profileId);
+        _disposing.Add(profileId);
+        var dead = state;
         _ = Task.Run(() =>
         {
             try { dead.Tunnel.Dispose(); }
@@ -212,7 +220,9 @@ public sealed class VpnService : IDisposable
             if (_pia == null || !_pia.HasCredentials) return "Credentiale PIA lipsa";
         }
         else if (string.IsNullOrWhiteSpace(profile.ConfigText)) return "Config decriptat imposibil";
-        lock (_gate) return _active.TryGetValue(profile.Id, out var state) && state.Tunnel.IsReady ? "Activ" : "Oprit";
+        if (!Monitor.TryEnter(_gate, TimeSpan.FromMilliseconds(150))) return "Se pregateste...";
+        try { return _active.TryGetValue(profile.Id, out var state) && state.Tunnel.IsReady ? "Activ" : "Oprit"; }
+        finally { Monitor.Exit(_gate); }
     }
 
     private static string ParseEndpointIp(string endpoint) => endpoint.Split(':')[0];

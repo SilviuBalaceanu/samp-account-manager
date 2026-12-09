@@ -19,7 +19,11 @@ public sealed class SessionController : IDisposable
     private readonly VpnService? _vpn;
     private readonly FinanceService? _finance;
     private readonly Func<Guid?, VpnProfile?> _profileProvider;
+    /// <summary>Intoarce un profil VPN PIA liber (fara niciun cont asociat), sau null.</summary>
+    private readonly Func<Guid, Guid?> _freeProfileProvider;
     private Guid? _accountVpnProfileId;
+    /// <summary>Evitam schimbarea repetata a profilului in aceeasi sesiune.</summary>
+    private int _vpnSwitches;
     private Guid? _activeVpnProfileId;
     private Guid _vpnLease = Guid.NewGuid();
     /// <summary>Incrementat la Stop/Dispose: un StartAsync in zbor dupa aceea este anulat.</summary>
@@ -64,12 +68,13 @@ public sealed class SessionController : IDisposable
     public SessionController(Account account, ServerEntry server, AppPaths paths, LogService logs,
         Func<AppSettings> settings, Func<string> passwordProvider,
         VpnService? vpn = null, Func<Guid?, VpnProfile?>? profileProvider = null,
-        FinanceService? finance = null)
+        FinanceService? finance = null, Func<Guid, Guid?>? freeProfileProvider = null)
     {
         AccountId = account.Id; Nickname = account.Nickname; Server = server;
         _paths = paths; _logs = logs; _settings = settings; _passwordProvider = passwordProvider;
         _vpn = vpn; _finance = finance;
         _profileProvider = profileProvider ?? (_ => null);
+        _freeProfileProvider = freeProfileProvider ?? (_ => null);
         _accountVpnProfileId = account.VpnProfileId;
     }
 
@@ -418,6 +423,12 @@ public sealed class SessionController : IDisposable
         var s = _settings();
         int attempt;
         lock (_gate) attempt = ++_reconnectAttempts;
+
+        // Daca regiunea PIA a expirat (timeout in faza Connecting/Online), incercam
+        // o data sa trecem contul pe un profil PIA liber (fara niciun cont asociat).
+        // Numai la primele 2 incercari, ca sa nu epuizam toate profilurile disponibile.
+        if (attempt <= 2 && Machine.LastErrorCode == "Timeout" && _accountVpnProfileId != null)
+            TrySwitchToFreeVpnProfile();
         // Intervalul e ales integral de utilizator (1..3600 s). Sub ~30 s serverul poate
         // vedea numele ca ocupat si respinge reconectarea, dar decizia ii apartine.
         var delay = TimeSpan.FromSeconds(Math.Max(1, s.ReconnectIntervalSeconds));
@@ -444,6 +455,24 @@ public sealed class SessionController : IDisposable
                 ScheduleReconnect(); // incrementeaza propriul contor
             }
         });
+    }
+
+    /// <summary>Cand regiunea PIA curenta expira (timeout), muta contul pe un profil PIA
+    /// care nu e folosit de niciun alt cont. Schimbarea e salvata in accounts.json,
+    /// deci persista si dupa repornire. O singura data pe sesiune (max 2 incercari).</summary>
+    private void TrySwitchToFreeVpnProfile()
+    {
+        if (_vpnSwitches >= 1) return;
+        var current = _accountVpnProfileId;
+        if (current == null) return;
+        var next = _freeProfileProvider(AccountId);
+        if (next == null || next == current) return;
+        _vpnSwitches++;
+        _accountVpnProfileId = next;
+        var currentName = _profileProvider(current)?.Name ?? "?";
+        var nextName = _profileProvider(next)?.Name ?? "?";
+        Log($"Regiunea PIA '{currentName}' a expirat (timeout); comut automat pe profilul liber '{nextName}'.");
+        Changed?.Invoke(this);
     }
 
     public void ResetReconnectCounter() { lock (_gate) _reconnectAttempts = 0; }

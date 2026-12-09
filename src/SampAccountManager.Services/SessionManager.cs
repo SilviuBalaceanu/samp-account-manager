@@ -43,7 +43,7 @@ public sealed class SessionManager : IDisposable
             var c = new SessionController(account, server, _paths, _logs, () => _settings.Settings,
                 () => _accounts.GetPassword(account), _vpn,
                 id => id == null ? null : _vpnProfiles.Items.FirstOrDefault(p => p.Id == id.Value),
-                _finance);
+                _finance, FindFreePiaProfileFor);
             c.Changed += s => SessionChanged?.Invoke(s);
             c.LogAdded += (s, l) => SessionLog?.Invoke(s, l);
             _sessions[account.Id] = c;
@@ -93,6 +93,26 @@ public sealed class SessionManager : IDisposable
         List<SessionController> all;
         lock (_gate) all = _sessions.Values.ToList();
         await Task.WhenAll(all.Select(s => s.StopAsync()));
+    }
+
+    /// <summary>Gaseste un profil PIA care NU e folosit de niciun cont, il asociaza contului
+    /// dat si il salveaza. Intoarce null daca nu exista niciun profil liber.
+    /// Folosit cand regiunea curenta expira cu timeout.</summary>
+    public Guid? FindFreePiaProfileFor(Guid accountId)
+    {
+        lock (_gate)
+        {
+            var account = _accounts.Items.FirstOrDefault(a => a.Id == accountId);
+            if (account == null) return null;
+            var used = new HashSet<Guid>(_accounts.Items
+                .Where(a => a.Id != accountId && a.VpnProfileId != null)
+                .Select(a => a.VpnProfileId!.Value));
+            var free = _vpnProfiles.Items.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.PiaRegionId) && !used.Contains(p.Id) && p.Id != account.VpnProfileId);
+            if (free == null) return null;
+            _accounts.Update(account, account.Nickname, null, account.Notes, free.Id);
+            return free.Id;
+        }
     }
 
     public int ConfirmedOnlineCount

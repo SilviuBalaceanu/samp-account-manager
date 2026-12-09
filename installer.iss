@@ -5,7 +5,7 @@
 ; CI poate suprascrie versiunea cu: iscc /dMyAppVersion=1.3.0 installer.iss
 
 #define MyAppName "SA-MP Account Manager"
-#define MyAppVersion "1.3.1"
+#define MyAppVersion "1.3.2"
 #define MyAppPublisher "Silviu Balaceanu"
 #define MyAppURL "https://github.com/SilviuBalaceanu/samp-account-manager"
 #define MyAppExeName "SampAccountManager.exe"
