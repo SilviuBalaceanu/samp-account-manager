@@ -35,6 +35,9 @@ public sealed class VpnService : IDisposable
     private readonly PiaService? _pia;
     private readonly object _gate = new();
     private readonly Dictionary<Guid, TunnelState> _active = new();
+    /// <summary>Profile ale caror tuneluri se demonteaza in background; un tunnel nou
+    /// trebuie sa astepte inainte de a folosi acelasi nume de adaptor Wintun.</summary>
+    private readonly HashSet<Guid> _disposing = new();
     private readonly string? _wireguardExe;
 
     public VpnService(AppPaths paths, PiaService? pia = null)
@@ -72,13 +75,24 @@ public sealed class VpnService : IDisposable
         }
         var serverKey = string.Join(",", serverIps);
 
+        // Daca acest profil e in curs de demontare in background, asteptam (max 3 s)
+        // ca adaptorul Wintun cu acelasi nume sa fie liber inainte de a-l recrea.
+        for (var i = 0; i < 30; i++)
+        {
+            lock (_gate) { if (!_disposing.Contains(profile.Id)) break; }
+            Thread.Sleep(100);
+        }
+
         lock (_gate)
         {
             try
             {
                 // Un tunel deja folosit de alte sesiuni NU trebuie regenerat: PIA /addKey
                 // ar schimba cheile si ar demonta tunelul sub sesiunea vie (bug confirmat in loguri).
-                if (_active.TryGetValue(profile.Id, out var existing) && existing.Leases.Count > 0)
+                // DAR numai daca e SANATOS: un tunel cu handshake-ul mort (IsReady=false)
+                // e exact cauza „sesiune expirata timeout" — traficul intra in gol. Il demontam
+                // si generam configuratie proaspata (chei + endpoint PIA noi).
+                if (_active.TryGetValue(profile.Id, out var existing) && existing.Leases.Count > 0 && existing.Tunnel.IsReady)
                 {
                     if (existing.ServerKey != serverKey)
                     {
@@ -92,6 +106,8 @@ public sealed class VpnService : IDisposable
                 }
                 if (existing != null)
                 {
+                    if (existing.Leases.Count > 0)
+                        log($"VPN '{profile.Name}': tunelul existent are handshake-ul mort; il demontez si generez unul nou.");
                     existing.Tunnel.Dispose();
                     _active.Remove(profile.Id);
                 }
@@ -156,24 +172,34 @@ public sealed class VpnService : IDisposable
         }
     }
 
-    /// <summary>Elibereaza o sesiune; cand nu mai e nicio sesiune, tunelul e demontat.</summary>
+    /// <summary>Elibereaza o sesiune; cand nu mai e nicio sesiune, tunelul e demontat.
+    /// Demontarea (Thread.Join in WireGuardTunnel.Dispose) se face in background, ca sa
+    /// nu blocheze UI-ul cand utilizatorul apasa RECONNECT / DISCONNECT.</summary>
     public void Release(Guid profileId, Guid leaseId, Action<string>? log = null)
     {
+        TunnelState? dead = null;
         lock (_gate)
         {
             if (!_active.TryGetValue(profileId, out var state)) return;
             state.Leases.Remove(leaseId);
             if (state.Leases.Count > 0) return;
-            state.Tunnel.Dispose();
             _active.Remove(profileId);
+            _disposing.Add(profileId);
+            dead = state;
+        }
+        _ = Task.Run(() =>
+        {
+            try { dead.Tunnel.Dispose(); }
+            catch { }
             try
             {
                 var path = Path.Combine(_paths.WireGuardDir, TunnelNameOf(profileId) + ".conf");
                 if (File.Exists(path)) File.Delete(path);
             }
             catch { }
+            lock (_gate) _disposing.Remove(profileId);
             log?.Invoke("Tunelul WireGuard a fost oprit (ultima sesiune deconectata).");
-        }
+        });
     }
 
     public string Status(VpnProfile profile)
