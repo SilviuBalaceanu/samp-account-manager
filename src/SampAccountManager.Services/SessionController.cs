@@ -47,12 +47,18 @@ public sealed class SessionController : IDisposable
     /// <summary>Bani in mana si banca, raportati de server in /stats.</summary>
     public long? Cash { get; private set; }
     public long? Bank { get; private set; }
-    /// <summary>Ultimul raspuns /stats primit de la server (dovada ca serverul vede contul).</summary>
+    /// <summary>Ultimul mesaj de la server dupa /stats (informativ; poate fi si chat altor jucatori).</summary>
     public DateTime? LastServerAckUtc { get; private set; }
+    /// <summary>DOVADA reala ca serverul proceseaza COMENZILE contului: un raspuns /stats
+    /// cu ID-ul, Nivel/Respect sau Cash/Banca/Gold. Chatul altor jucatori NU conteaza.</summary>
+    public DateTime? LastStatsResponseUtc { get; private set; }
     /// <summary>Ultimul mesaj real primit de la server (heartbeat, inclusiv RPC-uri de status).</summary>
     public DateTime? LastServerSignalUtc { get; private set; }
     private DateTime _lastSignalCheckUtc;
     private DateTime _lastSignalWarnUtc;
+    /// <summary>Ultima verificare periodica a comenzilor (/stats). Ghost-urile sunt online
+    /// dar ignora comenzile; le detectam doar cu un raspuns /stats real.</summary>
+    private DateTime _lastCommandHealthUtc;
     private bool _goldRequested;
     private bool _goldPending;
     private bool _buylevelPending;
@@ -279,11 +285,22 @@ public sealed class SessionController : IDisposable
         if (e.Event == "ServerMessage")
         {
             var text = e.GetString("text") ?? "";
-            // Orice mesaj al serverului dupa /stats e dovada ca serverul proceseaza
-            // comenzile; nu doar blockul cu ID sau cel cu gold (alt format = reconectare
-            // controlata la 10 min fara motiv).
+            // LastServerAckUtc e doar informativ: chatul altor jucatori il actualizeaza,
+            // dar NU dovedeste ca serverul ne proceseaza comenzile.
             if (_statsRequestedAt != null && DateTime.UtcNow > _statsRequestedAt.Value)
                 LastServerAckUtc = DateTime.UtcNow;
+            // Un mesaj e raspuns REAL la /stats doar daca contine marcajele specifice
+            // (ID-ul contului, Nivel/Respect, Cash/Banca/Gold). Altfel e doar zgomot.
+            var isStatsResponse = text.Contains("***", StringComparison.Ordinal) ||
+                                  text.Contains("Cont:", StringComparison.OrdinalIgnoreCase) ||
+                                  text.Contains("Nivel [", StringComparison.OrdinalIgnoreCase) ||
+                                  text.Contains("Respect [", StringComparison.OrdinalIgnoreCase) ||
+                                  text.Contains("General:", StringComparison.OrdinalIgnoreCase) ||
+                                  text.Contains("Gold [", StringComparison.OrdinalIgnoreCase) ||
+                                  text.Contains("Cash [", StringComparison.OrdinalIgnoreCase) ||
+                                  text.Contains("Banca [", StringComparison.OrdinalIgnoreCase);
+            if (isStatsResponse && _statsRequestedAt != null && DateTime.UtcNow > _statsRequestedAt.Value)
+                LastStatsResponseUtc = DateTime.UtcNow;
             // /stats contine "*** Nick (ID) ***": ID-ul SA-MP real, nu indexul RakNet
             // din handshake. Il folosim pe acesta in interfata.
             if (!_idConfirmedFromStats)
@@ -526,6 +543,16 @@ public sealed class SessionController : IDisposable
             }
         }
 
+        // Verificare periodica a comenzilor: la fiecare 5 minute trimitem /stats
+        // si confirmam ca serverul raspunde real. Un cont „ghost" e online (primeste
+        // anunturi) dar ignora comenzile — fara aceasta verificare nu e detectat.
+        if (Machine.State is SessionState.SpawnConfirmed or SessionState.Online &&
+            nowUtc - _lastCommandHealthUtc >= TimeSpan.FromMinutes(5))
+        {
+            _lastCommandHealthUtc = nowUtc;
+            RequestGold("Comenzile nu mai raspund (verificare periodica)");
+        }
+
         if (now.Minute < 55) return;
         var key = (now.Year * 10000 + now.Month * 100 + now.Day) * 100 + now.Hour;
         if (_lastPaydayNudge == key) return;
@@ -556,9 +583,10 @@ public sealed class SessionController : IDisposable
             lock (_gate)
             {
                 if (!Machine.IsActive) return;
-                // Un raspuns /stats dupa acest moment inseamna ca serverul inca
-                // proceseaza comenzile: nu reconectam.
-                if (LastServerAckUtc != null && LastServerAckUtc > sinceUtc) return;
+                // DOAR un raspuns REAL /stats (ID/Nivel/Cash/Gold) dovedeste ca
+                // serverul proceseaza comenzile. Chatul altor jucatori nu e dovada:
+                // un cont „ghost" e online si primeste anunturi, dar ignora comenzile.
+                if (LastStatsResponseUtc != null && LastStatsResponseUtc > sinceUtc) return;
                 if (_lastCommandRepairUtc != null && DateTime.UtcNow - _lastCommandRepairUtc.Value < TimeSpan.FromMinutes(10)) return;
                 _lastCommandRepairUtc = DateTime.UtcNow;
             }

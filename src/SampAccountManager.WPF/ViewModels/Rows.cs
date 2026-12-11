@@ -165,8 +165,11 @@ public sealed class SessionRow : ObservableObject
     public string CashText => Controller.Cash is { } c ? $"{c:N0} $" : "-";
     public string BankText => Controller.Bank is { } b ? $"{b:N0} $" : "-";
     public string StatsLine => $"{LevelText}   ·   {RespectText}   ·   Gold {GoldText}   ·   Cash {CashText}";
-    public string ServerAckText => Controller.LastServerAckUtc is { } a
-        ? "Confirmat de server la " + a.ToLocalTime().ToString("HH:mm") : "Fara confirmare /stats";
+    public string ServerAckText => Controller.LastStatsResponseUtc is { } a
+        ? "Comenzi OK · raspuns /stats la " + a.ToLocalTime().ToString("HH:mm")
+        : (Controller.LastServerAckUtc is { } ack
+            ? "Comenzi FARA raspuns real (doar chat alti jucatori) de la " + ack.ToLocalTime().ToString("HH:mm")
+            : "Fara confirmare /stats");
     public string LastSignalText => Controller.LastServerSignalUtc is { } s
         ? $"Ultimul semnal server: {(int)(DateTime.UtcNow - s).TotalSeconds} s in urma"
         : "Ultimul semnal server: -";
