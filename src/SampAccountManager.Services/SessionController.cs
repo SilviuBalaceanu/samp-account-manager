@@ -543,11 +543,14 @@ public sealed class SessionController : IDisposable
             }
         }
 
-        // Verificare periodica a comenzilor: la fiecare 5 minute trimitem /stats
-        // si confirmam ca serverul raspunde real. Un cont „ghost" e online (primeste
-        // anunturi) dar ignora comenzile — fara aceasta verificare nu e detectat.
-        if (Machine.State is SessionState.SpawnConfirmed or SessionState.Online &&
-            nowUtc - _lastCommandHealthUtc >= TimeSpan.FromMinutes(5))
+        // Verificare periodica a comenzilor: trimitem /stats si confirmam ca serverul
+        // raspunde real. Un cont „ghost" e online (primeste anunturi) dar ignora
+        // comenzile — fara aceasta verificare nu e detectat. Intervalul e setabil
+        // in Settings (1..30 minute); 0 = verificarea e oprita.
+        var healthMinutes = settings.CommandHealthIntervalMinutes;
+        if (healthMinutes > 0 &&
+            Machine.State is SessionState.SpawnConfirmed or SessionState.Online &&
+            nowUtc - _lastCommandHealthUtc >= TimeSpan.FromMinutes(healthMinutes))
         {
             _lastCommandHealthUtc = nowUtc;
             RequestGold("Comenzile nu mai raspund (verificare periodica)");

@@ -85,10 +85,13 @@ public sealed class AppSettings
     public int ReconnectIntervalSeconds { get; set; } = 30;
     public int MaxReconnectAttempts { get; set; } = 3;
 
-    /// <summary>Verifica periodic daca serverul trimite mesaje reale si reconecteaza daca semnalul lipseste.</summary>
+    /// <summary>Doar diagnostic: scrie in jurnal cand serverul nu trimite pachete. Nu deconecteaza.</summary>
     public bool SignalWatchEnabled { get; set; } = true;
-    /// <summary>Secunde fara niciun mesaj de la server inainte de reconectare (15..300).</summary>
-    public int SignalTimeoutSeconds { get; set; } = 60;
+    /// <summary>Secunde fara pachete de la server inainte de avertisment (1..300).</summary>
+    public int SignalTimeoutSeconds { get; set; } = 10;
+    /// <summary>Verifica raspunsul real la /stats la fiecare N minute (1..30, 0 = oprit).
+    /// Prinde conturile „ghost": online, dar serverul le ignora comenzile.</summary>
+    public int CommandHealthIntervalMinutes { get; set; } = 5;
 
     /// <summary>Daca serverul e plin, reincearca la intervalul ales in loc sa astepte manual.</summary>
     public bool RetryWhenServerFull { get; set; } = true;

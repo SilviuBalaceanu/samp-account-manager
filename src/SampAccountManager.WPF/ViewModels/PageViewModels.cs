@@ -701,6 +701,11 @@ public sealed class SettingsViewModel : ObservableObject
         get => M.SignalTimeoutSeconds;
         set { M.SignalTimeoutSeconds = Math.Clamp(value, 1, 300); _s.Settings.Touch(); OnPropertyChanged(); }
     }
+    public int CommandHealthIntervalMinutes
+    {
+        get => M.CommandHealthIntervalMinutes;
+        set { M.CommandHealthIntervalMinutes = value < 0 ? 0 : Math.Clamp(value, 0, 30); _s.Settings.Touch(); OnPropertyChanged(); }
+    }
     public bool RetryWhenServerFull
     {
         get => M.RetryWhenServerFull;
@@ -757,7 +762,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         foreach (var n in new[] { nameof(AutoStart), nameof(AutoSave), nameof(ManualSaveVisible), nameof(LogFolder), nameof(DefaultServer),
                      nameof(ReconnectEnabled), nameof(ReconnectInterval), nameof(MaxReconnectAttempts),
-                     nameof(SignalWatchEnabled), nameof(SignalTimeoutSeconds), nameof(RetryWhenServerFull),
+                     nameof(SignalWatchEnabled), nameof(SignalTimeoutSeconds), nameof(CommandHealthIntervalMinutes), nameof(RetryWhenServerFull),
                      nameof(PiaUsername), nameof(PiaRegionCount),
                      nameof(CurrentVersion), nameof(UpdateMode), nameof(UpdateStatus), nameof(UpdateInstalled),
                      nameof(LastUpdateCheckText), nameof(UpdateAvailable), nameof(AvailableVersionText), nameof(AvailableNotes) })
