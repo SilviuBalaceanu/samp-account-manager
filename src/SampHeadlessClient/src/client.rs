@@ -153,6 +153,8 @@ struct Session<'a> {
     unknown_rpcs: HashSet<u8>,
     /// Ultimul heartbeat ServerActivity trimis catre WPF (cel mult unul la 2 s).
     last_activity_emit: Option<Instant>,
+    /// Momentul ultimei comenzi /buylevel, ca sa confirmam doar dialogul declansat de ea.
+    last_buylevel_sent: Option<Instant>,
 }
 
 /// Ruleaza sesiunea pana la deconectare. Returneaza motivul final.
@@ -197,6 +199,7 @@ pub fn run(cfg: &Config, out: &Out, stdin_rx: &Receiver<crate::json::Object>) ->
         sync_announced: false,
         unknown_rpcs: HashSet::new(),
         last_activity_emit: None,
+        last_buylevel_sent: None,
     };
     let reason = s.main_loop(stdin_rx);
     s.peer.join();
@@ -373,6 +376,9 @@ impl<'a> Session<'a> {
         if !matches!(self.phase, Phase::RakConnected | Phase::Joined | Phase::ClassSelected
             | Phase::SpawnRequested | Phase::SpawnConfirmed | Phase::Online) { return; }
         let is_command = text.starts_with('/');
+        if text.eq_ignore_ascii_case("/buylevel") {
+            self.last_buylevel_sent = Some(Instant::now());
+        }
         let mut w = BitStreamWriter::new();
         if is_command {
             // ServerCommand citeste un int32 cu lungimea, apoi octetii textului.
@@ -591,7 +597,12 @@ impl<'a> Session<'a> {
             Some((id, style, title))
         })();
         let Some((id, style, title)) = parsed else { return };
-        self.out.event("DialogShown", Obj::new().int("dialogId", id as i64).int("style", style as i64).str("title", &title));
+        // Citim si continutul/butoanele (daca formatul le contine) ca sa le afisam in jurnal.
+        let text = str8_lossy(&mut r).unwrap_or_default();
+        let button1 = str8_lossy(&mut r).unwrap_or_default();
+        let button2 = str8_lossy(&mut r).unwrap_or_default();
+        self.out.event("DialogShown", Obj::new().int("dialogId", id as i64).int("style", style as i64)
+            .str("title", &title).str("text", &text).str("button1", &button1).str("button2", &button2));
         // Autentificare normala: raspundem o singura data la primul dialog de tip parola (stil 3).
         if style == 3 && !self.dialog_answered && !self.cfg.password.is_empty() {
             self.dialog_pending = true;
@@ -609,6 +620,21 @@ impl<'a> Session<'a> {
             self.dialog_answered = true;
             self.dialog_answered_at = Some(Instant::now());
             // parola nu este logata; asteptam semnalul serverului pentru a marca autentificarea ca terminata
+            return;
+        }
+        // Confirmare /buylevel: serverul deschide un dialog „Buy Level" in loc sa
+        // cumpere direct nivelul. Apasam butonul principal (1) ca achizitia sa se faca.
+        // Numai daca am trimis recent /buylevel (10 s), ca sa nu apasam alt dialog.
+        let now = Instant::now();
+        if title.to_lowercase().contains("buy level") &&
+           self.last_buylevel_sent.map_or(false, |t| now.duration_since(t) < Duration::from_secs(10)) {
+            let mut w = BitStreamWriter::new();
+            w.write_u16(id);
+            w.write_u8(1);       // butonul 1 (Confirm / Buy)
+            w.write_u16(0xFFFF); // fara selectie din lista
+            w.write_u8(0);       // fara text de input
+            self.rpc(RPC_DIALOG_RESPONSE, w.into_bytes());
+            self.out.event("Log", Obj::new().str("level", "info").str("message", "BUYLEVEL: dialog 'Buy Level' confirmat automat (butonul 1)"));
         }
     }
 }

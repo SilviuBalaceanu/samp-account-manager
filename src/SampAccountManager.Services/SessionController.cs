@@ -634,12 +634,26 @@ public sealed class SessionController : IDisposable
     private static bool TryParseBuyLevel(string text, out int level)
     {
         level = 0;
-        // Se așteaptă un mesaj de forma: "Level [38]" sau "Nivelul e 38" sau similar
+        // Mesaje posibile: "Nivel [38]", "Level [38]", "nivelul 45", "Level 45"
         var m = Regex.Match(text, @"\b(Nivel|Level)\s*\[\s*(\d+)\s*\]", RegexOptions.IgnoreCase);
+        if (!m.Success)
+            m = Regex.Match(text, @"\b(Nivelul|Nivel|Level)\s+(\d+)\b", RegexOptions.IgnoreCase);
         if (!m.Success) return false;
         if (!int.TryParse(m.Groups[2].Value, out var lvl)) return false;
         level = lvl;
         return true;
+    }
+
+    private static string DescribeDialog(HeadlessEvent e)
+    {
+        var title = e.GetString("title") ?? "";
+        var text = e.GetString("text") ?? "";
+        var b1 = e.GetString("button1") ?? "";
+        var b2 = e.GetString("button2") ?? "";
+        var extra = new List<string>();
+        if (text.Length > 0) extra.Add("continut: " + Trim(text));
+        if (b1.Length > 0 || b2.Length > 0) extra.Add($"butoane: [{b1} / {b2}]");
+        return $"Dialog primit de la server: \"{title}\"" + (extra.Count > 0 ? " (" + string.Join("; ", extra) + ")" : "");
     }
 
     public static string Describe(HeadlessEvent e) => e.Event switch
@@ -650,7 +664,7 @@ public sealed class SessionController : IDisposable
         "Connecting" => $"Conectare la {e.GetString("host")}:{e.GetDouble("port")}",
         "Connected" => $"Conexiune RakNet acceptata de server (id jucator {e.GetDouble("playerId")})",
         "Joined" => $"Serverul a acceptat intrarea in joc: \"{e.GetString("hostName")}\"",
-        "DialogShown" => $"Dialog primit de la server: \"{e.GetString("title")}\"",
+        "DialogShown" => DescribeDialog(e),
         "AuthenticationStarted" => $"Autentificare: raspuns trimis la dialogul \"{e.GetString("title")}\"",
         "AuthenticationCompleted" => "Autentificare incheiata (dedusa din raspunsul serverului)",
         "SpawnRequested" => $"Cerere de spawn trimisa (incercarea {e.GetDouble("attempt")})",
